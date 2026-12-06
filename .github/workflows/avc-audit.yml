@@ -1,0 +1,46 @@
+name: Lumen Desktop - Auditoria SELinux detalhada
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/avc-audit.yml'
+      - 'qa/collect-live-avc.py'
+      - 'qa/audit-live-selinux.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.1-EXPERIMENTAL-x86_64
+          run-id: 47595764413
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verificar SHA256
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Preparar ferramentas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 xorriso
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          bash -n qa/audit-live-selinux.sh
+          python3 -m py_compile qa/collect-live-avc.py
+      - name: Coletar auditoria em VM isolada
+        run: bash qa/audit-live-selinux.sh iso/Lumen-0.1.1-EXPERIMENTAL-x86_64.iso evidence
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-SELinux-AVC-detailed
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
