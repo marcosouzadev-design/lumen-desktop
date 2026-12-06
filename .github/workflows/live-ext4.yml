@@ -1,0 +1,90 @@
+name: Lumen Desktop - ISO 0.1.2 ext4 e homologacao
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/live-ext4.yml'
+      - 'qa/repack-live-ext4.sh'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-live-ext4
+  cancel-in-progress: false
+jobs:
+  repack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.1-EXPERIMENTAL-x86_64
+          run-id: 47595764413
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verificar SHA256
+        run: cd original && sha256sum -c SHA256SUMS
+      - name: Preparar ferramentas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools isomd5sum e2fsprogs rsync
+          bash -n qa/repack-live-ext4.sh
+          python3 -m py_compile qa/boot-smoke.py
+      - name: Reconstruir Live em ext4 mantendo rotulos SELinux
+        run: bash qa/repack-live-ext4.sh original/Lumen-0.1.1-EXPERIMENTAL-x86_64.iso output/Lumen-0.1.2-EXPERIMENTAL-x86_64.iso
+      - name: Publicar ISO candidata
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.2-EXPERIMENTAL-x86_64
+          path: |
+            output/Lumen-0.1.2-EXPERIMENTAL-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.2-repack-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+  boot:
+    needs: repack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.2-EXPERIMENTAL-x86_64
+          path: iso
+      - name: Verificar SHA256
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Preparar QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+      - name: Homologar ambiente Live com SELinux Enforcing
+        run: python3 qa/boot-smoke.py '${{ matrix.mode }}' iso/Lumen-0.1.2-EXPERIMENTAL-x86_64.iso evidence
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.2-qa-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
