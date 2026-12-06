@@ -29,7 +29,7 @@ def rpc(cmd, **kwargs):
         if 'error' in res: raise RuntimeError(str(res['error']))
         if 'return' in res: return res['return']
 def key(k):
-    rpc('human-monitor-command', command_line='sendkey '+k+' 35')
+    rpc('human-monitor-command', **{'command-line': 'sendkey '+k+' 35'})
     time.sleep(.055)
 def type_text(t):
     special={' ':'spc','/':'slash','-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
