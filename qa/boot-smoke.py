@@ -76,6 +76,10 @@ try:
     for delay,name in [(5,'01-firmware'),(25,'02-boot'),(90,'03-live')]:
         time.sleep(delay)
         shot(name)
+    # Reveal boot messages hidden by Plymouth; do not change kernel parameters.
+    key('esc')
+    time.sleep(5)
+    shot('03b-boot-console')
     for attempt in range(2):
         if attempt==0: key('ctrl-alt-t')
         else:
@@ -98,6 +102,9 @@ try:
             if 'LUMEN_QA_END' in data: break
         if 'LUMEN_QA_END' in data: break
     shot('05-result')
+    key('esc')
+    time.sleep(2)
+    shot('06-boot-console')
     data=serial.read_text(errors='replace') if serial.exists() else ''
     if 'LUMEN_QA_BEGIN' not in data or 'LUMEN_QA_END' not in data: raise RuntimeError('No verified guest report; inspect screenshots. Boot inconclusive.')
     report=data.split('LUMEN_QA_BEGIN')[-1].split('LUMEN_QA_END')[0].replace('\r','')

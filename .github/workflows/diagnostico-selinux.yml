@@ -1,0 +1,83 @@
+name: Lumen Desktop - Diagnostico SELinux 0.1.1
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diagnostico-selinux.yml'
+      - 'qa/diagnose-selinux.sh'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-selinux-diagnosis
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.1-EXPERIMENTAL-x86_64
+          run-id: 47595764413
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verificar SHA256
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Preparar diagnostico
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 xorriso squashfs-tools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          bash -n qa/diagnose-selinux.sh
+      - name: Comparar boot com SELinux enforcing e permissive
+        run: bash qa/diagnose-selinux.sh iso/Lumen-0.1.1-EXPERIMENTAL-x86_64.iso evidence
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.1-selinux-diagnostics
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.1-EXPERIMENTAL-x86_64
+          run-id: 47595764413
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verificar SHA256
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Preparar QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-smoke.py
+      - name: Homologar sem alterar a ISO
+        run: python3 qa/boot-smoke.py '${{ matrix.mode }}' iso/Lumen-0.1.1-EXPERIMENTAL-x86_64.iso evidence
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.1-repeat-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
