@@ -1,0 +1,67 @@
+
+name: Lumen Desktop - Diagnostico
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Sistema operacional
+        run: |
+          uname -a
+          cat /etc/os-release
+
+      - name: Processador e memoria
+        run: |
+          lscpu
+          free -h
+
+      - name: Armazenamento
+        run: |
+          df -h
+          lsblk
+          df -BG "$GITHUB_WORKSPACE"
+
+      - name: Ferramentas de compilacao
+        run: |
+          for tool in docker podman qemu-system-x86_64 xorriso; do
+            command -v "$tool" || echo "$tool AUSENTE"
+          done
+
+      - name: Virtualizacao
+        run: |
+          ls -l /dev/kvm || true
+          ls -l /dev/fuse || true
+          ls -l /dev/loop-control || true
+
+      - name: Acesso aos repositorios Fedora
+        run: |
+          curl -IL --max-time 30 https://download.fedoraproject.org/
+          curl -IL --max-time 30 https://quay.io/
+
+      - name: Verificar imagem Fedora Kinoite
+        run: |
+          docker manifest inspect \
+            quay.io/fedora-ostree-desktops/kinoite:45 \
+            > /tmp/kinoite-manifest.json
+          echo "Manifesto Kinoite encontrado"
+
+      - name: Testar container Fedora
+        run: |
+          docker run --rm registry.fedoraproject.org/fedora:45 \
+            cat /etc/os-release
+
+      - name: Diagnostico final
+        if: always()
+        run: |
+          echo "LUMEN DESKTOP - PREFLIGHT"
+          df -h
+          free -h
+          echo "Diagnostico encerrado"
