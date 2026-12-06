@@ -1,0 +1,48 @@
+name: Lumen Desktop - Homologacao Live
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Baixar ISO original
+        uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1-EXPERIMENTAL-x86_64
+          run-id: 47590433019
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verificar SHA256
+        run: |
+          cd iso
+          sha256sum -c SHA256SUMS
+      - name: Preparar QEMU e KVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          mkdir -p evidence
+          qemu-system-x86_64 --version | tee evidence/qemu-version.txt
+      - name: Teste Live sem disco e sem rede
+        run: |
+          python3 qa/boot-smoke.py '${{ matrix.mode }}' iso/Lumen-0.1-EXPERIMENTAL-x86_64.iso evidence
+      - name: Publicar evidencias mesmo em caso de falha
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-qa-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
