@@ -1,0 +1,101 @@
+name: Lumen Desktop - Diagnostico pos switch-root 0.1.3
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diagnose-post-switch-root.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-post-switch-root-013
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [multi-user.target, graphical.target]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.3-EXPERIMENTAL-x86_64
+          run-id: 47729756503
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify ISO and prepare QEMU
+        run: |
+          cd iso
+          sha256sum -c SHA256SUMS
+          cd ..
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 xorriso
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          mkdir -p evidence work
+      - name: Capture full systemd debug trace in Enforcing mode
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          iso=$(realpath iso/Lumen-0.1.3-EXPERIMENTAL-x86_64.iso)
+          for f in vmlinuz initrd.img; do
+            xorriso -osirrox on -indev "$iso" -extract "/images/pxeboot/$f" "work/$f"
+          done
+          for cfg in /boot/grub2/grub.cfg /boot/grub/grub.cfg /EFI/BOOT/grub.cfg /isolinux/isolinux.cfg; do
+            xorriso -osirrox on -indev "$iso" -extract "$cfg" "evidence/${cfg//\//_}" 2>/dev/null || true
+          done
+          python3 - <<'PY'
+          import pathlib, shlex, re
+          out = pathlib.Path('evidence')
+          for f in sorted(out.glob('*.cfg')):
+              for line in f.read_text(errors='replace').splitlines():
+                  if not re.search(r'^\s*(linux|linuxefi|linux16|append)\s+', line):
+                      continue
+                  if 'rd.live.image' not in line or 'root=live:' not in line:
+                      continue
+                  args = shlex.split(line.strip())
+                  args = args[1:] if args[0] == 'append' else args[2:]
+                  if any('$' in x for x in args if x.startswith('root=')):
+                      continue
+                  args = [x for x in args if x not in ('quiet','rhgb','splash','rd.live.check') and not x.startswith(('console=','enforcing=','selinux=','initrd=','audit=','systemd.log_level=','systemd.log_target=','rd.plymouth=','systemd.unit=','systemd.show_status=','loglevel=')) and '$' not in x]
+                  (out/'kernel-args.txt').write_text(' '.join(args)+'\n')
+                  raise SystemExit(0)
+          raise SystemExit('No usable live kernel command line')
+          PY
+          base=$(cat evidence/kernel-args.txt)
+          cmdline="$base enforcing=1 audit=1 rd.plymouth=0 console=tty0 console=ttyS0,115200 systemd.unit=$TARGET systemd.log_target=console systemd.log_level=debug systemd.show_status=1 loglevel=7"
+          printf '%s\n' "$cmdline" > evidence/cmdline.txt
+          rc=0
+          timeout --kill-after=15s 360s qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m 6144 \
+            -kernel work/vmlinuz -initrd work/initrd.img -append "$cmdline" \
+            -cdrom "$iso" -nic none -display none -device virtio-vga -serial file:evidence/serial.log -no-reboot \
+            > evidence/qemu.log 2>&1 || rc=$?
+          printf 'QEMU exit status: %s (124 = capture window elapsed)\n' "$rc" | tee evidence/status.txt
+          test -s evidence/serial.log
+          # Strip terminal control sequences for searchable evidence.
+          python3 - <<'PY'
+          import pathlib, re
+          p=pathlib.Path('evidence')
+          s=(p/'serial.log').read_text(errors='replace')
+          s=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', s)
+          (p/'serial-clean.log').write_text(s)
+          PY
+          grep -Ei 'avc:|denied|failed|timed out|dependency failed|start job|reached target|switch.root|graphical.target|multi-user.target|display-manager|sddm|segfault|watchdog|emergency' evidence/serial-clean.log > evidence/summary.txt || true
+          echo '=== Last 150 significant events ==='
+          tail -n 150 evidence/summary.txt
+          echo '=== Final 120 serial lines ==='
+          tail -n 120 evidence/serial-clean.log
+          echo 'DIAGNOSTIC ONLY: direct kernel boot; no firmware or release approval.'
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.3-post-switch-root-${{ matrix.target }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
