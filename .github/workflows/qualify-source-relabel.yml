@@ -1,0 +1,56 @@
+name: Lumen Desktop - source integration relabel validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-source-relabel.yml'
+      - 'qa/relabel-live-root.sh'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-source-relabel
+  cancel-in-progress: false
+jobs:
+  relabel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.5-EXPERIMENTAL-x86_64
+          run-id: 47827559974
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify original ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare disposable extracted root
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools
+          mkdir -p reports
+          bash -n qa/relabel-live-root.sh
+          xorriso -osirrox on -indev iso/Lumen-0.1.5-EXPERIMENTAL-x86_64.iso -extract /LiveOS/squashfs.img original.squashfs
+          sudo unsquashfs -d extracted original.squashfs
+      - name: Validate reusable relabel stage on extracted copy
+        run: |
+          sudo sha256sum extracted/usr/lib/systemd/systemd | tee reports/systemd-before.txt
+          sudo ln extracted/etc/selinux/config extracted/etc/selinux/.qa-hardlink
+          bash qa/relabel-live-root.sh extracted
+          test -z "$(sudo find extracted/etc -xdev -type f -links +1 -print -quit)"
+          sudo cmp extracted/etc/selinux/config extracted/etc/selinux/.qa-hardlink
+          sudo rm extracted/etc/selinux/.qa-hardlink
+          sudo sha256sum -c reports/systemd-before.txt
+          sudo python3 -c 'import os; p="extracted/etc/selinux/config"; assert os.getxattr(p,"security.selinux").decode().split(":")[2]=="selinux_config_t"'
+          (cd iso && sha256sum -c SHA256SUMS)
+          echo 'PASS: reusable relabel stage on disposable copy only' | tee reports/status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-source-relabel-evidence
+          path: reports/
+          retention-days: 7

@@ -42,3 +42,8 @@ Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs 
 - [Execução](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47841830980): 3/3 jobs aprovados. Fonte preparada: 12 testes; BIOS e Secure Boot: 17 verificações funcionais em cada ambiente, APPS_TEST_RC=0, FAILED_COUNT=0, SELinux Enforcing, firewalld ativo.
 - ClamAV real: ausência de assinaturas oficiais, comportamento fail-closed comprovado nos dois modos. Não é homologação de detecção com base oficial.
 - Próxima etapa: testes do motor real com base sintética temporária e fixtures textuais inofensivas; validação read-only do kickstart e instalador. ISO 0.1.5 permanece intacta, sem rede e sem disco de destino. Base oficial, bootstrap de assinaturas e instalação real ainda pendentes.
+
+### 0.1.5 — motor AV e preflight 47846099167
+
+- [Execução](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47846099167): BIOS e Secure Boot aprovados; motor ClamAV real retorna 0/1/2 com base sintética temporária e bloqueia compatibilidade em detecção/falha. Base oficial ausente; fail-closed confirmado. Anaconda e kickstart verificados somente em leitura; instalação não testada. FAILED_COUNT=0, SELinux Enforcing e firewall ativo.
+- Próxima etapa: extrair etapa reutilizável de separação de hardlinks e relabel do reparo comprovado, testar em cópia descartável do squashfs com hardlink artificial e verificar integridade da ISO original. Não altera ISO nem payload; integração em build completo ainda pendente.
