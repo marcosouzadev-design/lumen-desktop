@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: lumen-live-repair-017
+  group: lumen-live-repair-017-recovery
   cancel-in-progress: false
 jobs:
   finalize:
