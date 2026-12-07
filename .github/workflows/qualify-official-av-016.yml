@@ -1,0 +1,54 @@
+name: Lumen Desktop - 0.1.6 Official ClamAV signature bootstrap
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-official-av-016.yml'
+      - 'qa/boot-official-av-016.py'
+      - 'qa/test-official-av-016.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-official-av-016
+  cancel-in-progress: false
+jobs:
+  official-av:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.6-EXPERIMENTAL-x86_64
+          run-id: 47854149225
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify unchanged qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated VM with user-mode network, no target disk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-official-av-016.py qa/test-official-av-016.py
+      - name: Validate official signature bootstrap and EICAR detection
+        run: python3 qa/boot-official-av-016.py '${{ matrix.mode }}' iso/Lumen-0.1.6-EXPERIMENTAL-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.6-official-av-${{ matrix.mode }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
