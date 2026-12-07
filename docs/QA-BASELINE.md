@@ -36,3 +36,9 @@ Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs 
 - [Execução 47827559974](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47827559974): rebuild e 4/4 boots aprovados, zero serviços failed. ISO artifact 16064716383. Commit 4af1615.
 - Próxima etapa: QA funcional em BIOS e Secure Boot na ISO intacta, usando scripts reais instalados e mocks locais para diálogos, scanner controlado e dispatch externo; teste real ClamAV com fixture inofensiva e sem rede. Instalador apenas cancelamento, sem disco de destino, sem sudo real. Não equivale a testar GUI completa, assinaturas, instalação, execução Windows ou hardware físico.
 - Preparação de fontes separada: integração dos drop-ins bootupd (somente Live) e mcelog (payload e Live), sem reconstruir ou publicar a ISO. Relabel/hardlinks e RAS AMD ainda precisam de integração/validação completa.
+
+### 0.1.5 — QA funcional 47841830980
+
+- [Execução](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47841830980): 3/3 jobs aprovados. Fonte preparada: 12 testes; BIOS e Secure Boot: 17 verificações funcionais em cada ambiente, APPS_TEST_RC=0, FAILED_COUNT=0, SELinux Enforcing, firewalld ativo.
+- ClamAV real: ausência de assinaturas oficiais, comportamento fail-closed comprovado nos dois modos. Não é homologação de detecção com base oficial.
+- Próxima etapa: testes do motor real com base sintética temporária e fixtures textuais inofensivas; validação read-only do kickstart e instalador. ISO 0.1.5 permanece intacta, sem rede e sem disco de destino. Base oficial, bootstrap de assinaturas e instalação real ainda pendentes.
