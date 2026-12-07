@@ -20,3 +20,13 @@ Correção restrita ao squashfs Live: drop-in systemd com ConditionKernelCommand
 - Quatro modos iniciam KDE/Wayland, SELinux Enforcing e firewalld; bootupd inativo por condição Live, resultado success em todos.
 - BIOS e UEFI com SB desativado: FAILED_COUNT=0. UEFI comum e SB ativado: FAILED_COUNT=1 exclusivamente por mcelog.service.
 - Hipótese: variação de CPU ou dispositivo MCE em KVM; ainda não comprovada. Não desabilitar o serviço nem relaxar a asserção. Novo diagnóstico usa a mesma ISO e captura status, journal, configuração, CPU e dispositivos MCE.
+
+### 0.1.4 — diagnóstico MCE 47823612115
+
+- BIOS: Intel Xeon Platinum 8573C, CPU support rc=0, mcelog ativo, FAILED_COUNT=0.
+- UEFI: AMD EPYC 9V45 (família 26); UEFI SB on/off: AMD EPYC 7763 (família 25). Todos rc=1, mcelog exit 1 e FAILED_COUNT=1. /dev/mcelog presente nos quatro casos.
+- Causa comprovada: mcelog não suporta essas CPUs AMD; mensagem recomenda edac_mce_amd. Rasdaemon não está instalado.
+
+## 0.1.5 candidata
+
+Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs Live. Preserva mcelog nas CPUs compatíveis e usa o resultado explícito da condição para CPUs incompatíveis. QA mantém FAILED_COUNT=0, SELinux Enforcing, firewalld e os quatro firmwares; exige evidência de guard efetivo e estado MCE coerente com CPU/dispositivo. Coleta disponibilidade e carga EDAC, sem forçar módulo em VM. Não modifica o payload OCI: a condição e a estratégia RAS precisam ser integradas e homologadas também na imagem instalada. Avaliar rasdaemon como solução RAS multiplataforma na reconstrução integral; não alegar monitoramento AMD completo até validar em hardware. Aprovação da ISO não é aprovação de instalação ou release.
