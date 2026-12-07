@@ -1,0 +1,96 @@
+name: Lumen Desktop - 0.1.7 Live context isolation and qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-live-repair-017.yml'
+      - 'qa/finalize-managed-017.sh'
+      - 'qa/detach-live-hardlinks-017.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-live-repair-017
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.7-RAW-x86_64
+          run-id: 47881670313
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify newly composed ISO
+        run: cd original && sha256sum -c SHA256SUMS
+      - name: Prepare finalization tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools isomd5sum
+          bash -n qa/finalize-managed-017.sh
+          bash -n qa/relabel-live-root.sh
+          python3 -m py_compile qa/detach-live-hardlinks-017.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
+      - name: Finalize Live labels and verify compressed filesystem and boot structure
+        run: bash qa/finalize-managed-017.sh original/Lumen-0.1.7-RAW-x86_64.iso output/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.7-EXPERIMENTAL-x86_64
+          path: |
+            output/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.7-finalize-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+  boot:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.7-EXPERIMENTAL-x86_64
+          path: iso
+      - name: Verify candidate
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-av-managed-017.py qa/test-live-apps.py qa/test-av-managed-017.py
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+      - name: Verify boot, security, MCE, apps and offline managed AV
+        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.7-qa-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
