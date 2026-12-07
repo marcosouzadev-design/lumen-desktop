@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [bios, uefi, secure]
+        mode: [bios, uefi, uefi-disabled, secure]
     steps:
       - uses: actions/checkout@v4
         with:

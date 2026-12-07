@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json, pathlib, socket, subprocess, sys, time, shutil
 mode, iso, out = sys.argv[1:]
+if mode not in ('bios','uefi','uefi-disabled','secure'):
+    raise ValueError('Unknown firmware mode: '+mode)
 out = pathlib.Path(out).resolve()
 out.mkdir(parents=True, exist_ok=True)
 iso = str(pathlib.Path(iso).resolve())
@@ -10,11 +12,11 @@ pathlib.Path(sockpath).unlink(missing_ok=True)
 args = ['qemu-system-x86_64','-machine','q35,smm=on','-accel','kvm','-cpu','host','-smp','4','-m','6144','-cdrom',iso,'-boot','order=d,strict=on','-nic','none','-display','none','-device','virtio-vga','-serial',f'file:{serial}','-qmp',f'unix:{sockpath},server=on,wait=off','-no-reboot','-device','qemu-xhci,id=qa_usb','-drive',f'if=none,id=qa_media,format=raw,file={out/"qa-media.img"},cache=writethrough']
 if mode != 'bios':
     root = pathlib.Path('/usr/share/OVMF')
-    code = root/('OVMF_CODE_4M.secboot.fd' if mode=='secure' else 'OVMF_CODE_4M.fd')
+    code = root/('OVMF_CODE_4M.secboot.fd' if mode in ('secure','uefi-disabled') else 'OVMF_CODE_4M.fd')
     vars = root/('OVMF_VARS_4M.ms.fd' if mode=='secure' else 'OVMF_VARS_4M.fd')
     shutil.copyfile(vars,out/'vars.fd')
     args += ['-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={out/"vars.fd"}']
-    if mode=='secure': args += ['-global','driver=cfi.pflash01,property=secure,value=on']
+    if mode in ('secure','uefi-disabled'): args += ['-global','driver=cfi.pflash01,property=secure,value=on']
 (out/'qemu-command.txt').write_text(' '.join(args)+'\n')
 media = out/'media'
 media.mkdir(exist_ok=True)
@@ -103,7 +105,9 @@ try:
     print(report)
     required=['SESSION_TYPE=wayland','USER=liveuser','PLASMA=yes','WAYLAND=yes','LIVE=yes','SELINUX=Enforcing','FIREWALL=active','GRAPHICAL=active','MODE='+('BIOS' if mode=='bios' else 'UEFI')]
     if mode=='secure': required.append('SECURE=SecureBoot enabled')
-    elif mode=='uefi': required.append('SECURE=SecureBoot disabled')
+    elif mode=='uefi-disabled': required.append('SECURE=SecureBoot disabled')
+    elif mode=='uefi': required.append("SECURE=This system doesn't support Secure Boot")
+    elif mode=='bios': required.append('SECURE=EFI variables are not supported on this system')
     missing=[x for x in required if x not in report.splitlines()]
     if missing: raise RuntimeError('Failed runtime assertions: '+', '.join(missing))
     (out/'status.txt').write_text('PASS: '+mode+' live desktop and runtime assertions\n')
