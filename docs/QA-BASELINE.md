@@ -30,3 +30,9 @@ Correção restrita ao squashfs Live: drop-in systemd com ConditionKernelCommand
 ## 0.1.5 candidata
 
 Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs Live. Preserva mcelog nas CPUs compatíveis e usa o resultado explícito da condição para CPUs incompatíveis. QA mantém FAILED_COUNT=0, SELinux Enforcing, firewalld e os quatro firmwares; exige evidência de guard efetivo e estado MCE coerente com CPU/dispositivo. Coleta disponibilidade e carga EDAC, sem forçar módulo em VM. Não modifica o payload OCI: a condição e a estratégia RAS precisam ser integradas e homologadas também na imagem instalada. Avaliar rasdaemon como solução RAS multiplataforma na reconstrução integral; não alegar monitoramento AMD completo até validar em hardware. Aprovação da ISO não é aprovação de instalação ou release.
+
+### 0.1.5 — baseline Live aprovada
+
+- [Execução 47827559974](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47827559974): rebuild e 4/4 boots aprovados, zero serviços failed. ISO artifact 16064716383. Commit 4af1615.
+- Próxima etapa: QA funcional em BIOS e Secure Boot na ISO intacta, usando scripts reais instalados e mocks locais para diálogos, scanner controlado e dispatch externo; teste real ClamAV com fixture inofensiva e sem rede. Instalador apenas cancelamento, sem disco de destino, sem sudo real. Não equivale a testar GUI completa, assinaturas, instalação, execução Windows ou hardware físico.
+- Preparação de fontes separada: integração dos drop-ins bootupd (somente Live) e mcelog (payload e Live), sem reconstruir ou publicar a ISO. Relabel/hardlinks e RAS AMD ainda precisam de integração/validação completa.
