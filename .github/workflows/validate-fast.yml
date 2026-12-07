@@ -1,0 +1,47 @@
+name: Lumen Desktop - Fast source validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'qa/**'
+      - 'features/**'
+      - '.github/workflows/validate-fast.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Python and shell syntax without downloading an ISO
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q qa
+          while IFS= read -r -d '' file; do
+            bash -n "$file"
+          done < <(find qa features -type f -name '*.sh' -print0)
+          bash -n features/av-017/lumen-av
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          for path in pathlib.Path("qa").glob("*.py"):
+              tree = ast.parse(path.read_text(), filename=str(path))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                      if node.value.startswith(("#!/bin/bash\n", "#!/usr/bin/env bash\n")):
+                          subprocess.run(["bash", "-n"], input=node.value, text=True, check=True)
+                          print("PASS embedded shell:", path, "line", node.lineno)
+          print("FAST_SOURCE_SYNTAX=pass")
+          PY
+      - name: Prepare integrated source and run existing source tests
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          unzip -q Lumen-Desktop-0.1-kit-build.zip -d "$tmp"
+          bash qa/prepare-source-fixes.sh "$tmp/lumen-build"
+          bash qa/prepare-managed-av-017.sh "$tmp/lumen-build"
+          python3 "$tmp/lumen-build/tests/test_source.py"
