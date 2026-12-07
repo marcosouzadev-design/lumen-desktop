@@ -1,0 +1,29 @@
+#!/bin/bash
+# Unprivileged status; systemd/Polkit authorizes explicit update requests.
+set -euo pipefail
+case "${1:-status}" in
+  status)
+    echo 'Lumen Antivirus | ClamAV'
+    version=$(clamscan --version 2>&1) || { printf '%s\n' "$version"; exit 2; }
+    printf '%s\n' "$version"
+    missing=0
+    for name in main daily bytecode; do
+      if [[ -r /var/lib/clamav/$name.cvd || -r /var/lib/clamav/$name.cld ]]; then
+        printf '%s: presente\n' "$name"
+      else
+        printf '%s: indisponivel\n' "$name"; missing=1
+      fi
+    done
+    systemctl show lumen-av-update.service -p ActiveState -p Result --no-pager
+    systemctl show lumen-av-update.timer -p ActiveState -p NextElapseUSecRealtime --no-pager
+    if (( missing )) || [[ "$version" != */*/* ]]; then
+      echo 'Bases incompletas ou indisponiveis. Solicite uma atualizacao.'
+      exit 2
+    fi
+    echo 'Bases presentes; a versao/data acima nao substitui uma analise real.'
+    ;;
+  update)
+    exec systemctl --no-block start lumen-av-update.service
+    ;;
+  *) echo 'Uso: lumen-av status|update' >&2; exit 2;;
+esac

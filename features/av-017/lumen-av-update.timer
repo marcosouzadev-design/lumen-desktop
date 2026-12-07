@@ -1,0 +1,13 @@
+[Unit]
+Description=Lumen periodic antivirus signatures (installed system)
+ConditionKernelCommandLine=!rd.live.image
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* 00,06,12,18:00:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=lumen-av-update.service
+
+[Install]
+WantedBy=timers.target

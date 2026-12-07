@@ -1,0 +1,19 @@
+[Unit]
+Description=Lumen antivirus signature update
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsDirectory=/var/lib/clamav
+
+[Service]
+Type=oneshot
+User=clamupdate
+Group=clamupdate
+ExecStart=/usr/bin/freshclam --config-file=/etc/freshclam.conf --stdout
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/clamav
+UMask=0022
