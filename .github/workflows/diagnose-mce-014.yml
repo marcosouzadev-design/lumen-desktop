@@ -1,0 +1,59 @@
+name: Lumen Desktop - 0.1.4 MCE hardware diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diagnose-mce-014.yml'
+      - 'qa/diagnose-mce-014.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-mce-014
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.4-EXPERIMENTAL-x86_64
+          run-id: 47817039511
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify candidate and capture host CPU
+        run: |
+          cd iso
+          sha256sum -c SHA256SUMS
+          cd ..
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+          head -n 28 /proc/cpuinfo >> evidence/host-cpu.txt
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/diagnose-mce-014.py
+      - name: Capture mcelog status and enforce existing strict QA
+        run: python3 qa/diagnose-mce-014.py '${{ matrix.mode }}' iso/Lumen-0.1.4-EXPERIMENTAL-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.4-mce-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7

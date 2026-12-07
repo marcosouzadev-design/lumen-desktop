@@ -13,3 +13,10 @@
 ## 0.1.4 candidata
 
 Correção restrita ao squashfs Live: drop-in systemd com ConditionKernelCommandLine=!rd.live.image, sem desabilitar o serviço no sistema instalado. Revalidar os quatro firmwares e exigir zero serviços de sistema em failed. Não modifica kernel, initramfs ou payload OCI. A correção precisa ser incorporada também à fonte de composição Live antes de uma futura reconstrução integral. Não constitui homologação de instalação ou release.
+
+### 0.1.4 — resultado 47817039511
+
+- Reconstrução e integridade aprovadas. Artifact ISO 16059832394.
+- Quatro modos iniciam KDE/Wayland, SELinux Enforcing e firewalld; bootupd inativo por condição Live, resultado success em todos.
+- BIOS e UEFI com SB desativado: FAILED_COUNT=0. UEFI comum e SB ativado: FAILED_COUNT=1 exclusivamente por mcelog.service.
+- Hipótese: variação de CPU ou dispositivo MCE em KVM; ainda não comprovada. Não desabilitar o serviço nem relaxar a asserção. Novo diagnóstico usa a mesma ISO e captura status, journal, configuração, CPU e dispositivos MCE.
