@@ -34,6 +34,7 @@ jobs:
           sudo chmod 0666 /dev/kvm
           bash -n qa/audit-live-selinux.sh
           python3 -m py_compile qa/collect-live-avc.py
+          python3 qa/collect-live-avc.py --self-test
       - name: Coletar auditoria em VM isolada
         run: bash qa/audit-live-selinux.sh iso/Lumen-0.1.1-EXPERIMENTAL-x86_64.iso evidence
       - name: Publicar evidencias

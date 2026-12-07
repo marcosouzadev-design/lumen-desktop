@@ -1,6 +1,19 @@
 #!/usr/bin/env python3
 """Isolated direct kernel boot. Never writes or publishes a changed ISO."""
-import base64, pathlib, subprocess, sys, time, selectors, os
+import base64, pathlib, subprocess, sys, time, selectors, os, re
+
+def has_marker(data, marker):
+    # Serial shell may wrap output in bracketed-paste CSI and CR sequences.
+    clean = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', data).replace(b'\r', b'\n')
+    return any(line.strip() == marker for line in clean.splitlines())
+
+if sys.argv[1:] == ['--self-test']:
+    assert has_marker(b'\x1b[?2004l\rLUMEN_READY\r\n\x1b[?2004hsh-5.3# ', b'LUMEN_READY')
+    assert not has_marker(b'sh-5.3# echo LUMEN_READY\r\n', b'LUMEN_READY')
+    assert has_marker(b'\x1b[?2004l\rLUMEN_AVC_END\r\n', b'LUMEN_AVC_END')
+    print('PASS: serial marker regression tests')
+    sys.exit(0)
+
 iso,kernel,initrd,base,out=sys.argv[1:]
 out=pathlib.Path(out)
 common=['qemu-system-x86_64','-machine','q35','-accel','kvm','-cpu','host','-smp','4','-m','6144','-kernel',kernel,'-initrd',initrd,'-cdrom',iso,'-nic','none','-display','none','-no-reboot']
@@ -10,7 +23,7 @@ echo LUMEN_AVC_BEGIN
 cat /proc/cmdline
 getenforce
 cat /proc/1/attr/current
-findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS / /etc /usr
+for path in / /etc /usr; do findmnt -T "$path" -o TARGET,SOURCE,FSTYPE,OPTIONS; done
 findmnt -t overlay,ext4,squashfs,selinuxfs
 ps -eZ | head -80
 rpm -q kernel-core systemd libselinux libsemanage selinux-policy selinux-policy-targeted dracut
@@ -20,6 +33,7 @@ namei -l /etc/selinux/targeted/contexts/files/file_contexts
 matchpathcon -V /etc/selinux/config /etc/selinux/targeted/contexts/files/file_contexts /etc/selinux/targeted/contexts/files/file_contexts.bin /usr/lib/systemd/systemd
 restorecon -nRv /etc/selinux 2>&1
 auditctl -s
+ls -l /var/log/audit/ /sys/fs/selinux/ 2>&1
 ausearch -m AVC,USER_AVC,SELINUX_ERR -ts boot -i
 journalctl -b -k --no-pager | grep -Ei 'avc:|denied|audit_lost|SELinux'
 systemctl --failed --no-pager
@@ -59,15 +73,18 @@ for mode,value in [('enforcing',1),('permissive',0)]:
                         chunk=os.read(key.fileobj.fileno(),65536)
                         if not chunk: continue
                         f.write(chunk); f.flush(); data+=chunk
-                    if not sent and b'\nLUMEN_READY' in data.replace(b'\r',b''):
+                    if not sent and has_marker(data, b'LUMEN_READY'):
                         p.stdin.write(cmd); p.stdin.flush(); sent=True
-                    if b'\nLUMEN_AVC_END' in data.replace(b'\r',b''): break
+                        print('Guest ready: audit commands sent', flush=True)
+                    if has_marker(data, b'LUMEN_AVC_END'):
+                        print('Guest audit end marker received', flush=True)
+                        break
         finally:
             sel.close()
             p.terminate()
             try: p.wait(timeout=10)
             except subprocess.TimeoutExpired: p.kill(); p.wait()
-        if b'\nLUMEN_AVC_END' not in data.replace(b'\r',b''):
+        if not has_marker(data, b'LUMEN_AVC_END'):
             raise SystemExit('No complete guest audit report; inspect serial evidence.')
 for mode in ('enforcing','permissive'):
     log=out/f'{mode}-serial.log'
