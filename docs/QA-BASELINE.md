@@ -47,3 +47,12 @@ Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs 
 
 - [Execução](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47846099167): BIOS e Secure Boot aprovados; motor ClamAV real retorna 0/1/2 com base sintética temporária e bloqueia compatibilidade em detecção/falha. Base oficial ausente; fail-closed confirmado. Anaconda e kickstart verificados somente em leitura; instalação não testada. FAILED_COUNT=0, SELinux Enforcing e firewall ativo.
 - Próxima etapa: extrair etapa reutilizável de separação de hardlinks e relabel do reparo comprovado, testar em cópia descartável do squashfs com hardlink artificial e verificar integridade da ISO original. Não altera ISO nem payload; integração em build completo ainda pendente.
+
+### Integração relabel — 47849067622
+
+- [Execução](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/47849067622): 1/1 aprovado, artifact 16073153452. Separação do hardlink artificial, conteúdo preservado, tipo SELinux selinux_config_t validado, hash do systemd e SHA256 da ISO original confirmados.
+
+## 0.1.6 — reconstrução integral candidata
+
+- Nova pipeline isolada: extrair kit original, executar preparação dos drop-ins antes de construir payload e Live, verificar guard MCE no payload sem guard bootupd ou instalador, compor ISO, finalizar os rótulos SELinux (relabel geral excluindo armazenamento OCI e etapa /etc reutilizável aprovada), validar squashfs comprimido, estrutura híbrida, integridade e kernel/initramfs inalterados durante finalização. Base Fedora pinada ao digest observado no build 47590433019; digest do Image Builder e manifestos de pacotes registrados em cada execução, repositórios RPM ainda variáveis.
+- Repetir os quatro modos com critérios estritos e QA funcional controlado. ISO 0.1.5 permanece referência aprovada, 0.1.6 não homologada até CI. Assinaturas oficiais, monitoramento RAS AMD completo, branding e instalação real não fazem parte desta mudança. Não publicar release.

@@ -1,0 +1,194 @@
+name: Lumen Desktop - 0.1.6 Integrated source build and qualification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-integrated-016.yml'
+      - 'qa/finalize-integrated-016.sh'
+      - 'qa/prepare-source-fixes.sh'
+      - 'qa/relabel-live-root.sh'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lumen-integrated-016
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente e extrair fontes
+        run: |
+          set -euo pipefail
+          mkdir -p reports output
+          df -h | tee reports/disk-before.txt
+          sudo apt-get update
+          sudo apt-get install -y xorriso unzip python3-yaml
+          test -f Lumen-Desktop-0.1-kit-build.zip
+          unzip -q Lumen-Desktop-0.1-kit-build.zip
+          bash -n qa/prepare-source-fixes.sh qa/finalize-integrated-016.sh qa/relabel-live-root.sh
+          bash qa/prepare-source-fixes.sh lumen-build
+          chmod +x lumen-build/overlay/usr/bin/lumen-* lumen-build/live/lumen-install
+          python3 lumen-build/tests/test_source.py 2>&1 | tee reports/source-tests.txt
+          sudo podman info > reports/podman-info.txt
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 64424509440
+
+      - name: Construir payload atomico e ambiente Live
+        run: |
+          set -euo pipefail
+          cd lumen-build
+          base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
+          sudo podman pull "$base" 2>&1 | tee ../reports/base-pull.txt
+          pinned=$(sudo podman image inspect --format '{{index .RepoDigests 0}}' "$base")
+          [[ "$pinned" == *@sha256:* ]]
+          echo "$pinned" > ../reports/base-digest.txt
+          sudo podman build --pull=never --build-arg "BASE=$pinned" -t localhost/lumen-desktop:0.1 -f Containerfile . 2>&1 | tee ../reports/payload-build.txt
+          sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/sbin/mcelog; grep -Fx "ExecCondition=/usr/sbin/mcelog --is-cpu-supported" /etc/systemd/system/mcelog.service.d/90-lumen-cpu-support.conf; test ! -e /etc/systemd/system/bootloader-update.service.d/90-lumen-live.conf; test ! -e /usr/bin/lumen-install' | tee ../reports/payload-guards.txt
+          sudo podman build --pull=never --cap-add SYS_ADMIN --security-opt label=disable -t localhost/lumen-live:0.1 -f Containerfile.live . 2>&1 | tee ../reports/live-build.txt
+          df -h | tee ../reports/disk-after-containers.txt
+
+      - name: Compor ISO com Image Builder
+        run: |
+          set -euo pipefail
+          builder=ghcr.io/osbuild/image-builder-cli:latest
+          sudo podman pull "$builder"
+          builder=$(sudo podman image inspect --format '{{index .RepoDigests 0}}' "$builder")
+          [[ "$builder" == *@sha256:* ]]
+          echo "$builder" > reports/builder-digest.txt
+          store=$(sudo podman info --format '{{.Store.GraphRoot}}')
+          sudo podman run --rm --privileged "$builder" version | tee reports/builder-version.txt
+          sudo podman run --rm --privileged "$builder" build --help > reports/builder-help.txt
+          grep -q -- '--bootc-installer-payload-ref' reports/builder-help.txt
+          sudo podman run --rm --privileged \
+            -v "$PWD/output:/output" \
+            -v "$store:/var/lib/containers/storage" \
+            "$builder" build --output-dir /output --with-manifest --with-sbom --with-buildlog \
+            --bootc-ref localhost/lumen-live:0.1 \
+            --bootc-installer-payload-ref localhost/lumen-desktop:0.1 \
+            --bootc-default-fs btrfs generic-iso 2>&1 | tee reports/iso-build.txt
+
+      - name: Inspecionar ISO e calcular SHA256
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" output
+          mapfile -d '' images < <(find output -type f -name '*.iso' -print0)
+          test "${#images[@]}" -eq 1
+          iso=output/Lumen-0.1.6-RAW-x86_64.iso
+          if [[ "${images[0]}" != "$iso" ]]; then mv -- "${images[0]}" "$iso"; fi
+          python3 lumen-build/tests/inspect_iso.py "$iso" | tee reports/iso-structure.txt
+          (cd output && sha256sum Lumen-0.1.6-RAW-x86_64.iso > SHA256SUMS)
+          (cd output && sha256sum -c SHA256SUMS)
+          echo 'ISO composta e inspecionada. Boot, instalacao e seguranca em runtime NAO testados.' | tee reports/status.txt
+
+      - name: Disponibilizar ISO experimental
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.6-RAW-x86_64
+          path: |
+            output/Lumen-0.1.6-RAW-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Relatorios de diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.6-build-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+  finalize:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.6-RAW-x86_64
+          path: original
+      - name: Verify newly composed ISO
+        run: cd original && sha256sum -c SHA256SUMS
+      - name: Prepare finalization tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools isomd5sum
+          bash -n qa/finalize-integrated-016.sh
+          bash -n qa/relabel-live-root.sh
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
+      - name: Finalize Live labels and verify compressed filesystem and boot structure
+        run: bash qa/finalize-integrated-016.sh original/Lumen-0.1.6-RAW-x86_64.iso output/Lumen-0.1.6-EXPERIMENTAL-x86_64.iso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.6-EXPERIMENTAL-x86_64
+          path: |
+            output/Lumen-0.1.6-EXPERIMENTAL-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.6-finalize-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+  boot:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.6-EXPERIMENTAL-x86_64
+          path: iso
+      - name: Verify candidate
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-apps-015.py qa/test-live-apps.py
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+      - name: Verify boot, security, MCE and controlled functional application QA
+        run: python3 qa/boot-apps-015.py '${{ matrix.mode }}' iso/Lumen-0.1.6-EXPERIMENTAL-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.6-qa-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
