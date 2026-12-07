@@ -1,0 +1,54 @@
+name: Lumen Desktop - 0.1.8-A isolated installation and cold boot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-install-018a.yml'
+      - 'qa/install-018a.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-install-018a
+  cancel-in-progress: false
+jobs:
+  installed-secure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.7-EXPERIMENTAL-x86_64
+          run-id: 47917670977
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Install local bootc payload and cold boot without installation media
+        run: python3 qa/install-018a.py iso/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-0.1.8-A-installed-secure-evidence
+          path: |
+            evidence/status.txt
+            evidence/installed-report.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
