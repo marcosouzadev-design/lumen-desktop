@@ -1,0 +1,54 @@
+name: Lumen Desktop - Homologacao firmware 0.1.3 revisada
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-firmware-013.yml'
+      - 'qa/boot-smoke-media.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-qualify-firmware-013
+  cancel-in-progress: false
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-0.1.3-EXPERIMENTAL-x86_64
+          run-id: 47729756503
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify original candidate
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated QA environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick xorriso
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-smoke-media.py
+      - name: Boot unmodified ISO and verify runtime
+        run: python3 qa/boot-smoke-media.py '${{ matrix.mode }}' iso/Lumen-0.1.3-EXPERIMENTAL-x86_64.iso evidence
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-0.1.3-firmware-revised-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
