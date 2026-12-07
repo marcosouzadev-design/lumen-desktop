@@ -3,6 +3,10 @@ name: Lumen Desktop - Diagnostico
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preflight.yml'
 
 permissions:
   contents: read
