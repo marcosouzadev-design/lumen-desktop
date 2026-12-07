@@ -110,15 +110,22 @@ ln -s ../lumen-install-qa.timer /etc/systemd/system/timers.target.wants/lumen-in
 %end
 """
 ks = ks.replace("HASH_PLACEHOLDER", password_hash)
-installer = """#!/bin/bash
+installer = r"""#!/bin/bash
 set -Eeuo pipefail
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
-exec > >(tee "$dir/INSTALL.LOG" /dev/ttyS0) 2>&1
-trap 'sync' EXIT
+# Inherited console/USB log from the unprivileged launcher; serial is a separate
+# required progress channel before any destructive operation.
+trap 'rc=$?; echo "INSTALL_EXIT_RC=$rc"; sync' EXIT
+trap 'echo "INSTALL_ERROR_LINE=$LINENO RC=$?"; printf "LUMEN_INSTALL_ERROR\n" > /dev/ttyS0 || true' ERR
+echo ROOT_PREFLIGHT_BEGIN
+printf 'LUMEN_ROOT_PREFLIGHT_BEGIN\n' > /dev/ttyS0
 test "$(id -u)" -eq 0
+echo CHECK_LIVE_AND_SECURITY
 grep -qw rd.live.image /proc/cmdline
 test "$(getenforce)" = Enforcing
 mokutil --sb-state | grep -Fx 'SecureBoot enabled'
+echo CHECK_TARGET_DISK
+lsblk -o NAME,TYPE,SIZE,RO,SERIAL,MODEL
 test -b /dev/vda
 test "$(lsblk -dn -o SERIAL /dev/vda | xargs)" = LUMENQA018
 test "$(blockdev --getsize64 /dev/vda)" -eq 42949672960
@@ -133,30 +140,54 @@ while read -r path kind; do
     fi
 done < <(lsblk -dnpo PATH,TYPE)
 lsblk -o NAME,TYPE,SIZE,RO,SERIAL,MODEL
+echo CHECK_LOCAL_PAYLOAD
 sourceks=/usr/share/anaconda/interactive-defaults.ks
 test -f "$sourceks"
 mapfile -t directives < <(grep -Ev '^[[:space:]]*(#|$)' "$sourceks")
 test "${#directives[@]}" -eq 1
 payload=$(grep -E '^bootc ' "$sourceks")
 printf '%s\n' "$payload" | grep -F 'containers-storage:localhost/lumen-desktop:0.1'
-sudo -n podman image exists localhost/lumen-desktop:0.1
+podman image exists localhost/lumen-desktop:0.1
+echo LOCAL_PAYLOAD_PRESENT
 umask 077
 cp "$dir/QA.KS" /tmp/lumen-install-qa.ks
 printf '\n%s\n' "$payload" >> /tmp/lumen-install-qa.ks
 # Validate the actual guest parser, not the host Fedora version.
+echo CHECK_ANACONDA_OPTIONS
+anaconda --help > /tmp/lumen-anaconda-help.txt
+grep -E -- 'cmdline|kickstart' /tmp/lumen-anaconda-help.txt
 if command -v ksvalidator >/dev/null; then
+    echo CHECK_KICKSTART
     ksvalidator /tmp/lumen-install-qa.ks
 fi
 echo LUMEN_INSTALL_START
+printf 'LUMEN_INSTALL_START\n' > /dev/ttyS0
 sync
-# Actual Anaconda backend, unattended command-line mode, no network or physical disk.
-anaconda --kickstart /tmp/lumen-install-qa.ks
+# Explicit noninteractive mode. Preserve SELinux and the local payload directive.
+# Do not emit the kickstart or password hash into published logs.
+anaconda --cmdline --kickstart=/tmp/lumen-install-qa.ks
 echo LUMEN_ANACONDA_RETURNED_SUCCESS
+printf 'LUMEN_ANACONDA_RETURNED_SUCCESS\n' > /dev/ttyS0
 sync
 systemctl poweroff
 """
+launcher = r"""#!/bin/bash
+set -u
+dir=$(cd -- "$(dirname -- "$0")" && pwd)
+# Record even sudo failures or missing guest commands, before requesting root.
+exec > >(tee "$dir/INSTALL.LOG") 2>&1
+echo LUMEN_LAUNCH_BEGIN
+id
+ls -l "$dir/INSTALL.SH"
+sync
+sudo -n bash "$dir/INSTALL.SH"
+rc=$?
+echo LUMEN_LAUNCH_RC=$rc
+sync
+exit "$rc"
+"""
 # No host block device, network, shared folders, or arbitrary user-supplied disk is passed to QEMU.
-for name, data in [("QA.KS", ks), ("INSTALL.SH", installer)]:
+for name, data in [("QA.KS", ks), ("INSTALL.SH", installer), ("LAUNCH.SH", launcher)]:
     tmp = out / name
     tmp.write_text(data)
     subprocess.run(["mcopy", "-i", str(media), str(tmp), "::" + name], check=True)
@@ -265,20 +296,37 @@ try:
     vm.key("ret")
     time.sleep(5)
     vm.shot("02-mounted")
-    vm.type_text("sudo -n bash /run/media/liveuser/LUMENQA/INSTALL.SH")
+    vm.type_text("bash /run/media/liveuser/LUMENQA/LAUNCH.SH")
     vm.key("ret")
+    # Save immediate evidence rather than overwriting it with a blank display.
+    for elapsed, delay in [(5,5),(20,15),(60,40),(120,60)]:
+        time.sleep(delay)
+        if vm.p.poll() is not None:
+            break
+        vm.shot(f"03-launch-{elapsed:03d}s")
+        serial = vm.read_serial()
+        if "LUMEN_INSTALL_ERROR" in serial:
+            raise RuntimeError("Guest installer preflight failed; inspect extracted console")
+        if "LUMEN_INSTALL_START" in serial:
+            break
+    if "LUMEN_INSTALL_START" not in vm.read_serial():
+        raise RuntimeError("Installer launch not confirmed within 120s; inspect guest console")
+    print("Guest confirmed Anaconda launch", flush=True)
     deadline = time.monotonic() + 2400
+    count = 0
     while vm.p.poll() is None and time.monotonic() < deadline:
-        time.sleep(30)
-        if vm.p.poll() is None:
-            vm.shot("03-install-progress")
+        time.sleep(15)
+        if "LUMEN_INSTALL_ERROR" in vm.read_serial():
+            raise RuntimeError("Anaconda or guest installer returned an error")
+        count += 1
+        if vm.p.poll() is None and count % 4 == 0:
+            vm.shot(f"03-install-progress-{count:03d}")
     if vm.p.poll() is None:
-        raise RuntimeError("Installation timed out; examine evidence")
+        raise RuntimeError("Installation timed out after confirmed launch; examine evidence")
     if vm.p.returncode != 0 or "LUMEN_INSTALL_START" not in vm.read_serial():
         raise RuntimeError("No successful installer launch evidence")
     vm.close()
     vm = None
-    subprocess.run(["mcopy", "-i", str(media), "::INSTALL.LOG", str(out / "installer-console.log")], check=False)
     # Cold boot, identical EFI variable store, NO ISO or QA USB connected.
     vm = VM("installed", False)
     deadline = time.monotonic() + 600
@@ -305,3 +353,15 @@ except Exception as e:
 finally:
     if vm is not None:
         vm.close()
+    # Always read evidence after QEMU closes the media, including launch errors.
+    dest = out / "installer-console.log"
+    result = subprocess.run(["mcopy", "-o", "-i", str(media), "::INSTALL.LOG", str(dest)],
+        capture_output=True, text=True)
+    if result.returncode:
+        print("Guest console file unavailable:", result.stderr.strip(), flush=True)
+    elif dest.exists():
+        import re
+        safe = dest.read_text(errors="replace").replace(password_hash, "[REDACTED_QA_HASH]")
+        safe = re.sub(r'\$6\$[^\s]+', '[REDACTED_HASH]', safe)
+        dest.write_text(safe)
+        print("=== GUEST INSTALLER CONSOLE ===\n" + safe[-12000:], flush=True)
