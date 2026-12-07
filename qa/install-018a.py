@@ -20,7 +20,7 @@ shutil.copyfile(firmware / "OVMF_VARS_4M.ms.fd", out / "vars.fd")
 password_hash = subprocess.run(["openssl", "passwd", "-6", "-stdin"],
     input=secrets.token_hex(32) + "\n", text=True, capture_output=True, check=True).stdout.strip()
 
-probe = """#!/bin/bash
+probe = r"""#!/bin/bash
 set -u
 exec >/dev/ttyS0 2>&1
 echo LUMEN_INSTALLED_QA_BEGIN
@@ -40,6 +40,7 @@ check bash -c 'test "$(getenforce)" = Enforcing'
 check systemctl is-active firewalld
 check systemctl is-active graphical.target
 check bootc status
+check bash -c 'bootc status --json | python3 -c "import json,sys; assert json.load(sys.stdin)[\"status\"][\"booted\"]"'
 check ostree admin status
 check bash -c 'test "$(findmnt -n -o FSTYPE /sysroot)" = btrfs || test "$(findmnt -n -o FSTYPE /)" = btrfs'
 check test -x /usr/bin/lumen-av
@@ -127,6 +128,7 @@ qa_device=$(readlink -f /dev/disk/by-label/LUMENQA)
 test "$qa_device" != /dev/vda
 while read -r path kind; do
     if test "$kind" = disk; then
+        case "$path" in /dev/zram[0-9]*) continue ;; esac
         test "$path" = /dev/vda || test "$path" = "$qa_device"
     fi
 done < <(lsblk -dnpo PATH,TYPE)
