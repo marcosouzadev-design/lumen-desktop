@@ -7,7 +7,7 @@ iso = str(pathlib.Path(iso).resolve())
 serial = out/'serial.log'
 sockpath = '/tmp/lumen-qa-'+mode+'.sock'
 pathlib.Path(sockpath).unlink(missing_ok=True)
-args = ['qemu-system-x86_64','-machine','q35,smm=on','-accel','kvm','-cpu','host','-smp','4','-m','6144','-cdrom',iso,'-boot','order=d,strict=on','-nic','none','-display','none','-device','virtio-vga','-serial',f'file:{serial}','-qmp',f'unix:{sockpath},server=on,wait=off','-no-reboot','-device','qemu-xhci,id=qa_usb','-drive',f'if=none,id=qa_media,format=raw,readonly=on,file={out/"qa-media.iso"}']
+args = ['qemu-system-x86_64','-machine','q35,smm=on','-accel','kvm','-cpu','host','-smp','4','-m','6144','-cdrom',iso,'-boot','order=d,strict=on','-nic','none','-display','none','-device','virtio-vga','-serial',f'file:{serial}','-qmp',f'unix:{sockpath},server=on,wait=off','-no-reboot','-device','qemu-xhci,id=qa_usb','-drive',f'if=none,id=qa_media,format=raw,file={out/"qa-media.img"},cache=writethrough']
 if mode != 'bios':
     root = pathlib.Path('/usr/share/OVMF')
     code = root/('OVMF_CODE_4M.secboot.fd' if mode=='secure' else 'OVMF_CODE_4M.fd')
@@ -18,8 +18,12 @@ if mode != 'bios':
 (out/'qemu-command.txt').write_text(' '.join(args)+'\n')
 media = out/'media'
 media.mkdir(exist_ok=True)
-(media/'qa.sh').write_text("#!/bin/bash\nexec >/dev/ttyS0 2>&1\nprintf 'LUMEN_QA_BEGIN\\n'\ncat /etc/os-release\nprintf 'MODE='; if test -d /sys/firmware/efi; then echo UEFI; else echo BIOS; fi\nprintf 'SECURE='; mokutil --sb-state\nprintf 'SELINUX='; getenforce\nprintf 'FIREWALL='; systemctl is-active firewalld\nprintf 'PLASMA='; if pgrep -x plasmashell >/dev/null; then echo yes; else echo no; fi\nprintf 'WAYLAND='; if pgrep -x kwin_wayland >/dev/null; then echo yes; else echo no; fi\nprintf 'LIVE='; if grep -qw rd.live.image /proc/cmdline; then echo yes; else echo no; fi\nprintf 'GRAPHICAL='; systemctl is-active graphical.target\nprintf 'ROOT='; findmnt -n -o SOURCE,FSTYPE,OPTIONS /\ncat /proc/cmdline\nloginctl list-sessions --no-pager\nsystemctl --failed --no-pager\nsystemctl status bootloader-update.service --no-pager || true\njournalctl -b -u bootloader-update.service --no-pager -n 60 || true\nfree -m\nsystemd-analyze time\nfor t in lumen-center lumen-compat lumen-scan lumen-install; do command -v \"$t\" || true; done\nclamscan --version\nprintf 'LUMEN_QA_END\\n'\n")
-subprocess.run(['xorriso','-as','mkisofs','-V','LUMENQA','-J','-R','-o',str(out/'qa-media.iso'),str(media)],check=True)
+(media/'qa.sh').write_text("#!/bin/bash\nset -u\ndir=$(cd -- \"$(dirname -- \"$0\")\" && pwd)\ntmp=\"$dir/REPORT.TMP\"\nreport=\"$dir/REPORT.TXT\"\n(\nprintf 'LUMEN_QA_BEGIN\\n'\nprintf 'USER='; id -un\ncat /etc/os-release\nprintf 'MODE='; if test -d /sys/firmware/efi; then echo UEFI; else echo BIOS; fi\nprintf 'SECURE='; mokutil --sb-state\nprintf 'SELINUX='; getenforce\nprintf 'FIREWALL='; systemctl is-active firewalld\nprintf 'PLASMA='; if pgrep -u \"$(id -u)\" -x plasmashell >/dev/null; then echo yes; else echo no; fi\nprintf 'WAYLAND='; if pgrep -u \"$(id -u)\" -x kwin_wayland >/dev/null; then echo yes; else echo no; fi\nprintf 'SESSION_TYPE=%s\\n' \"${XDG_SESSION_TYPE:-unknown}\"\nprintf 'LIVE='; if grep -qw rd.live.image /proc/cmdline; then echo yes; else echo no; fi\nprintf 'GRAPHICAL='; systemctl is-active graphical.target\nprintf 'ROOT='; findmnt -n -o SOURCE,FSTYPE,OPTIONS /\ncat /proc/cmdline\nloginctl list-sessions --no-pager\nsystemctl --failed --no-pager\nsystemctl status bootloader-update.service --no-pager || true\njournalctl -b -u bootloader-update.service --no-pager -n 60 || true\nfree -m\nsystemd-analyze time\nfor t in lumen-center lumen-compat lumen-scan lumen-install; do command -v \"$t\" || true; done\nclamscan --version\nprintf 'LUMEN_QA_END\\n'\n) > \"$tmp\" 2>&1\nmv -f \"$tmp\" \"$report\" && sync \"$report\" && sync\nprintf 'QA report saved: %s\\n' \"$report\"\n")
+disk = out/'qa-media.img'
+with disk.open('wb') as fd:
+    fd.truncate(32*1024*1024)
+subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
+subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
 log = (out/'qemu.log').open('w')
 p = subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT)
 s = socket.socket(socket.AF_UNIX)
@@ -59,49 +63,45 @@ try:
     f.readline()
     rpc('qmp_capabilities')
     # Leave default bootloader selection and kernel arguments untouched.
-    for delay,name in [(5,'01-firmware'),(25,'02-boot'),(90,'03-live-120s'),(120,'04-live-240s'),(120,'05-live-360s')]:
+    for delay,name in [(5,'01-firmware'),(25,'02-boot'),(90,'03-live-120s')]:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during boot')
         shot(name)
-    # Add read-only QA media only after the default boot attempt.
+    # Attach a disposable FAT data disk only after firmware boot.
     rpc('device_add',driver='usb-storage',id='qa_disk',drive='qa_media',bus='qa_usb.0')
     time.sleep(10)
+    key('esc')
     shot('06-media')
-    for attempt in range(3):
-        if attempt == 0:
-            key('alt-f2')
-            time.sleep(2)
-            type_text('konsole')
-            key('ret')
-        elif attempt == 1:
-            key('ctrl-alt-t')
-        else:
-            key('alt-f2')
-            time.sleep(2)
-            type_text('konsole')
-            key('ret')
-        time.sleep(6)
+    for attempt in range(2):
+        key('ctrl-alt-t')
+        time.sleep(5)
         shot(f'07-terminal-{attempt}')
-        # Avoid a long base64 payload typed via emulated keyboard.
-        type_text('sudo -n mount -o ro /dev/disk/by-label/LUMENQA /mnt')
+        # Active desktop user mounts removable media via the normal UDisks policy.
+        type_text('udisksctl mount -b /dev/disk/by-label/LUMENQA')
         key('ret')
-        time.sleep(4)
+        time.sleep(5)
         shot(f'08-mount-{attempt}')
-        type_text('sudo -n bash /mnt/qa.sh')
+        type_text('bash /run/media/liveuser/LUMENQA/QA.SH')
         key('ret')
-        for _ in range(30):
-            time.sleep(2)
-            data=serial.read_text(errors='replace') if serial.exists() else ''
-            if 'LUMEN_QA_END' in data: break
+        time.sleep(20)
         shot(f'09-result-{attempt}')
-        if 'LUMEN_QA_END' in data: break
-    data=serial.read_text(errors='replace') if serial.exists() else ''
-    if 'LUMEN_QA_BEGIN' not in data or 'LUMEN_QA_END' not in data:
-        raise RuntimeError('No verified guest report; inspect timed screenshots and terminal/mount evidence. Firmware boot remains inconclusive.')
-    report=data.split('LUMEN_QA_BEGIN')[-1].split('LUMEN_QA_END')[0].replace('\r','')
-    (out/'guest-report.txt').write_text(report)
+        type_text('udisksctl unmount -b /dev/disk/by-label/LUMENQA')
+        key('ret')
+        time.sleep(6)
+        shot(f'10-unmount-{attempt}')
+    # End QEMU before accessing the filesystem from the host.
+    p.terminate()
+    p.wait(timeout=15)
+    extracted = out/'guest-report.txt'
+    result = subprocess.run(['mcopy','-i',str(disk),'::REPORT.TXT',str(extracted)],capture_output=True,text=True)
+    if result.returncode:
+        raise RuntimeError('No guest report on auxiliary FAT media: '+result.stderr.strip())
+    data=extracted.read_text(errors='replace').replace('\r','')
+    if not data.startswith('LUMEN_QA_BEGIN\n') or not data.rstrip().endswith('LUMEN_QA_END'):
+        raise RuntimeError('Incomplete guest report; runtime not approved')
+    report=data.split('LUMEN_QA_BEGIN',1)[1].split('LUMEN_QA_END',1)[0]
     print(report)
-    required=['PLASMA=yes','WAYLAND=yes','LIVE=yes','SELINUX=Enforcing','FIREWALL=active','GRAPHICAL=active','MODE='+('BIOS' if mode=='bios' else 'UEFI')]
+    required=['SESSION_TYPE=wayland','USER=liveuser','PLASMA=yes','WAYLAND=yes','LIVE=yes','SELINUX=Enforcing','FIREWALL=active','GRAPHICAL=active','MODE='+('BIOS' if mode=='bios' else 'UEFI')]
     if mode=='secure': required.append('SECURE=SecureBoot enabled')
     elif mode=='uefi': required.append('SECURE=SecureBoot disabled')
     missing=[x for x in required if x not in report.splitlines()]
@@ -112,7 +112,7 @@ except Exception as e:
     print(e,file=sys.stderr)
     sys.exit(1)
 finally:
-    p.terminate()
+    if p.poll() is None: p.terminate()
     try: p.wait(timeout=10)
     except subprocess.TimeoutExpired:
         p.kill()
