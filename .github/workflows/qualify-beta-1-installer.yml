@@ -51,7 +51,7 @@ jobs:
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Install local bootc payload and cold boot without installation media
+      - name: Install with upstream ComposeFS and explicit Btrfs root options; cold boot
         env:
           LUMEN_QA_UPSTREAM_COMPOSEFS: '1'
         run: python3 qa/install-018a.py iso/Lumen-Beta1-ENGINEERING-x86_64.iso evidence

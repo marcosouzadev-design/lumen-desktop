@@ -7,6 +7,10 @@
         {
           "old": "        localization = LOCALIZATION.get_proxy()\n\n        root_id = device_tree.GetRootDevice()\n        root_data = DeviceData.from_structure(\n            device_tree.GetDeviceData(root_id)\n        )\n\n        set_kargs_args = [\"admin\", \"instutil\", \"set-kargs\", \"--merge\"]\n        set_kargs_args.extend(bootloader.GetArguments())\n        set_kargs_args.append(\"root=\" + device_tree.GetFstabSpec(root_id))\n        set_kargs_args.append(\"vconsole.keymap=\" + localization.VirtualConsoleKeymap)\n\n        if root_data.type == \"btrfs subvolume\":\n            set_kargs_args.append(\"rootflags=subvol=\" + root_data.name)\n\n        set_kargs_args.append(\"rw\")\n\n",
           "new": "        localization = LOCALIZATION.get_proxy()\n\n        root_id = device_tree.GetRootDevice()\n\n        set_kargs_args = [\"admin\", \"instutil\", \"set-kargs\", \"--merge\"]\n        set_kargs_args.extend(bootloader.GetArguments())\n        set_kargs_args.append(\"root=\" + device_tree.GetFstabSpec(root_id))\n        set_kargs_args.append(\"vconsole.keymap=\" + localization.VirtualConsoleKeymap)\n\n        # Root is excluded from fstab for ostree/bootc; pass its mount options\n        # (e.g. subvol=, compress=) as rootflags= instead.  Strip ro/rw since\n        # rw is set as a separate karg below.\n        mount_options = device_tree.GetDeviceMountOptions(root_id)\n        if mount_options:\n            rootflags = \",\".join(\n                o for o in mount_options.split(\",\") if o not in (\"ro\", \"rw\")\n            )\n            if rootflags:\n                set_kargs_args.append(\"rootflags=\" + rootflags)\n\n        set_kargs_args.append(\"rw\")\n\n"
+        },
+        {
+          "old": "        bootloader = STORAGE.get_proxy(BOOTLOADER)\n        for arg in bootloader.GetArguments():\n            bootc_args.append(\"--karg=\" + arg)\n\n        # Don't pass --root-mount-spec or --boot-mount-spec to let bootc auto-detect:\n        # - UUIDs from the filesystems at physroot\n        # - btrfs subvolumes from mount options (inspect.options)\n        # This allows bootc's built-in btrfs subvolume detection to work correctly.\n        # https://github.com/bootc-dev/bootc/blob/main/crates%2Flib%2Fsrc%2Finstall.rs#L2094\n",
+          "new": "        bootloader = STORAGE.get_proxy(BOOTLOADER)\n        device_tree = STORAGE.get_proxy(DEVICE_TREE)\n        root_id = device_tree.GetRootDevice()\n        root_spec = device_tree.GetFstabSpec(root_id)\n        mount_options = device_tree.GetDeviceMountOptions(root_id)\n        options = [o for o in mount_options.split(\",\") if o and o not in (\"ro\", \"rw\", \"defaults\")]\n        subvolumes = [o for o in options if o.startswith(\"subvol=\")]\n        # Lumen QA: match the tested Btrfs layout. Refuse ambiguous root\n        # arguments rather than risk booting a different filesystem.\n        if (not root_spec.startswith(\"UUID=\") or len(subvolumes) != 1\n                or not any(o.startswith(\"compress=\") for o in options)):\n            raise PayloadInstallationError(\"Lumen QA: unexpected Btrfs root specification/options\")\n        for arg in bootloader.GetArguments():\n            if arg.startswith((\"root=\", \"rootflags=\")):\n                raise PayloadInstallationError(\"Lumen QA: conflicting root argument\")\n            bootc_args.append(\"--karg=\" + arg)\n        # Explicit root mount spec suppresses bootc's auto-generated rootflags.\n        # Preserve the installer-selected subvolume AND compression instead.\n        # Leave /boot detection, LUKS and other collected arguments unchanged.\n        bootc_args.append(\"--root-mount-spec=\" + root_spec)\n        bootc_args.append(\"--karg=rootflags=\" + \",\".join(options))\n        log.info(\"Lumen QA: preserving root mount options: %s\", \",\".join(options))\n\n"
         }
       ]
     },
@@ -40,5 +44,10 @@
         }
       ]
     }
-  ]
+  ],
+  "lumen_extension": {
+    "scope": "QA-only Btrfs layout; not a general production installer patch",
+    "reference": "https://github.com/bootc-dev/bootc/blob/main/crates/lib/src/install.rs",
+    "reason": "bootc autodetection emits only subvol rootflags; explicit root mount spec disables autodetection and permits preserving selected mount options"
+  }
 }
