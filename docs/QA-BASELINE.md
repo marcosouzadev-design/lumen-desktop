@@ -95,3 +95,8 @@ Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs 
 ### 0.1.8-A — revisão 4, regressão de automação
 
 - Fast source 47955535151 falhou em 8s por SyntaxError: unterminated string literal em qa/install-018a.py; a substituição textual expandiu referências especiais de replacement e duplicou trechos do script. Não é falha da ISO nem do Anaconda. Recuperar fonte da revisão 3 e aplicar locale por substituição literal, mantendo as demais verificações. Gate obrigatório de compilação Python e sintaxe dos quatro scripts Bash antes de baixar ISO no próprio workflow de instalação. Resultados da correção ainda pendentes.
+
+### 0.1.8-A — revisão 5 (47956020678)
+
+- Fast source 47956020810 aprovado em 9s (12 testes). Gate antes do download aprovado. Locale UTF-8 confirmado; Anaconda criou GPT/EFI, EXT4 e Btrfs em vda e iniciou deployment bootc. Falha: processo unconfined_service_t não entrou em install_t. ISO original verificada após falha. Evidências 16122057829. Autorização GUI ainda não aprovada.
+- Referência upstream: https://github.com/fedora-selinux/selinux-policy/issues/3349 e https://github.com/fedora-selinux/selinux-policy/pull/3327 descrevem a ausência de transição de unconfined_service_t, em contraste com init_t. Revisão 6: lançar o executável Anaconda diretamente via unidade transitória systemd, registrar labels/pacotes/processos, logs e AVC; manter Enforcing, não usar BOOTC_SETENFORCE0_FALLBACK, não instalar política local permissiva. Hipótese a testar, não garantia de correção. Sem alteração da ISO de produto.

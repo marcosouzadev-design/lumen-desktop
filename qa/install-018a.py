@@ -237,7 +237,40 @@ printf 'LUMEN_INSTALL_START\n' > /dev/ttyS0
 sync
 # Explicit noninteractive mode. Preserve SELinux and the local payload directive.
 # Do not emit the kickstart or password hash into published logs.
-anaconda --cmdline --kickstart=/tmp/lumen-install-qa.ks
+echo CHECK_SELINUX_ENTRYPOINTS
+id -Z
+rpm -q selinux-policy-targeted bootc anaconda
+ls -lZ /usr/bin/anaconda /usr/bin/bootc
+matchpathcon /usr/bin/anaconda /usr/bin/bootc
+echo QA_INSTALLER_START_DIRECT_SYSTEMD
+# Fedora policy provides init_t -> install_t for install_exec_t, unlike
+# the unconfined_service_t domain of the diagnostic shell (upstream #3349).
+# Launch the actual executable directly, not a shell or an env wrapper.
+# Keep journal output rather than inheriting the shell's USB/TTY descriptors.
+unit=lumen-qa-anaconda.service
+systemd-run --unit="$unit" --wait --setenv="LANG=$LANG" --setenv="LC_ALL=$LC_ALL" \
+    --property=StandardInput=null --property=StandardOutput=journal --property=StandardError=journal \
+    /usr/bin/anaconda --cmdline --kickstart=/tmp/lumen-install-qa.ks &
+installer_pid=$!
+while kill -0 "$installer_pid" 2>/dev/null; do
+    systemctl show "$unit" -p MainPID -p ActiveState -p SubState || true
+    ps -eZ | grep -E 'anaconda|bootc' || true
+    sync
+    sleep 5
+done
+result=0
+wait "$installer_pid" || result=$?
+journalctl -u "$unit" --no-pager -o cat || true
+# Collect denial diagnostics, not a policy generated from audit2allow.
+journalctl -k --no-pager | grep -Ei 'avc:.*denied|SELinux' | tail -n 80 || true
+for log in /tmp/anaconda.log /tmp/storage.log /tmp/program.log /tmp/payload.log; do
+    if test -f "$log"; then
+        echo "=== $log (tail) ==="
+        tail -n 100 "$log"
+    fi
+done
+test "$(getenforce)" = Enforcing
+test "$result" -eq 0
 echo LUMEN_ANACONDA_RETURNED_SUCCESS
 printf 'LUMEN_ANACONDA_RETURNED_SUCCESS\n' > /dev/ttyS0
 sync
