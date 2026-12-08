@@ -23,6 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
+          python3 qa/test-anaconda-upstream-qa.py
           python3 - <<'PY'
           import ast, pathlib, subprocess
           tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
