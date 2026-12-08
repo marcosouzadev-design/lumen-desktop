@@ -1,11 +1,6 @@
 name: Lumen Desktop - 0.1.8-A isolated installation and cold boot
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/qualify-install-018a.yml'
-      - 'qa/install-018a.py'
 permissions:
   contents: read
   actions: read

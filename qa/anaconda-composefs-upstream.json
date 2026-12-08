@@ -1,0 +1,44 @@
+{
+  "upstream": "https://github.com/rhinstaller/anaconda/commit/0d116015d7a1010ecc221a65261f28ccb675bcaf",
+  "files": [
+    {
+      "path": "pyanaconda/modules/payloads/payload/rpm_ostree/installation.py",
+      "hunks": [
+        {
+          "old": "        localization = LOCALIZATION.get_proxy()\n\n        root_id = device_tree.GetRootDevice()\n        root_data = DeviceData.from_structure(\n            device_tree.GetDeviceData(root_id)\n        )\n\n        set_kargs_args = [\"admin\", \"instutil\", \"set-kargs\", \"--merge\"]\n        set_kargs_args.extend(bootloader.GetArguments())\n        set_kargs_args.append(\"root=\" + device_tree.GetFstabSpec(root_id))\n        set_kargs_args.append(\"vconsole.keymap=\" + localization.VirtualConsoleKeymap)\n\n        if root_data.type == \"btrfs subvolume\":\n            set_kargs_args.append(\"rootflags=subvol=\" + root_data.name)\n\n        set_kargs_args.append(\"rw\")\n\n",
+          "new": "        localization = LOCALIZATION.get_proxy()\n\n        root_id = device_tree.GetRootDevice()\n\n        set_kargs_args = [\"admin\", \"instutil\", \"set-kargs\", \"--merge\"]\n        set_kargs_args.extend(bootloader.GetArguments())\n        set_kargs_args.append(\"root=\" + device_tree.GetFstabSpec(root_id))\n        set_kargs_args.append(\"vconsole.keymap=\" + localization.VirtualConsoleKeymap)\n\n        # Root is excluded from fstab for ostree/bootc; pass its mount options\n        # (e.g. subvol=, compress=) as rootflags= instead.  Strip ro/rw since\n        # rw is set as a separate karg below.\n        mount_options = device_tree.GetDeviceMountOptions(root_id)\n        if mount_options:\n            rootflags = \",\".join(\n                o for o in mount_options.split(\",\") if o not in (\"ro\", \"rw\")\n            )\n            if rootflags:\n                set_kargs_args.append(\"rootflags=\" + rootflags)\n\n        set_kargs_args.append(\"rw\")\n\n"
+        }
+      ]
+    },
+    {
+      "path": "pyanaconda/modules/storage/devicetree/fsset.py",
+      "hunks": [
+        {
+          "old": "        self.crypt_tab = None\n        self.blkid_tab = None\n        self._fstab_swaps = set()\n        self._system_filesystems = []\n\n        # unrecognized or ignored entries in fstab (blivet.fstab.FSTabEntry)\n",
+          "new": "        self.crypt_tab = None\n        self.blkid_tab = None\n        self._fstab_swaps = set()\n        self._fstab_exclude_mountpoints = set()\n        self._system_filesystems = []\n\n        # unrecognized or ignored entries in fstab (blivet.fstab.FSTabEntry)\n"
+        },
+        {
+          "old": "            if isinstance(device, OpticalDevice):\n                continue\n\n            try:\n                new_entry = fstab.entry_from_device(device)\n            except ValueError:\n",
+          "new": "            if isinstance(device, OpticalDevice):\n                continue\n\n            if device.format.mountable and \\\n                    device.format.mountpoint in self._fstab_exclude_mountpoints:\n                log.debug(\"Skipping excluded mountpoint %s from fstab\",\n                          device.format.mountpoint)\n                continue\n\n            try:\n                new_entry = fstab.entry_from_device(device)\n            except ValueError:\n"
+        },
+        {
+          "old": "        :type devices: iterable providing StorageDevice instances holding a swap format\n        \"\"\"\n        self._fstab_swaps = set(devices)\n",
+          "new": "        :type devices: iterable providing StorageDevice instances holding a swap format\n        \"\"\"\n        self._fstab_swaps = set(devices)\n\n    def exclude_from_fstab(self, mountpoint):\n        \"\"\"Exclude a mountpoint from fstab generation.\n\n        :param mountpoint: mountpoint path to exclude (e.g. \"/\")\n        :type mountpoint: str\n        \"\"\"\n        self._fstab_exclude_mountpoints.add(mountpoint)\n"
+        }
+      ]
+    },
+    {
+      "path": "pyanaconda/modules/storage/installation.py",
+      "hunks": [
+        {
+          "old": "        self._write_escrow_packets(storage, sysroot)\n        self._adjust_luks_options(storage)\n        self._adjust_mount_options_for_rpm_ostree(storage, sysroot)\n\n        storage.fsset.write()\n\n",
+          "new": "        self._write_escrow_packets(storage, sysroot)\n        self._adjust_luks_options(storage)\n        self._adjust_mount_options_for_rpm_ostree(storage, sysroot)\n        self._exclude_root_from_fstab_for_rpm_ostree(storage)\n\n        storage.fsset.write()\n\n"
+        },
+        {
+          "old": "        for device in devices:\n            self._add_ro_mount_option(device)\n\n    def _write_escrow_packets(self, storage, sysroot):\n        \"\"\"Write the escrow packets.\n\n",
+          "new": "        for device in devices:\n            self._add_ro_mount_option(device)\n\n    def _exclude_root_from_fstab_for_rpm_ostree(self, storage):\n        \"\"\"Exclude the root filesystem from fstab for OSTree/bootc installations.\n\n        On OSTree/bootc systems the root filesystem is an overlay managed by\n        ostree/composefs.  A / entry in fstab causes systemd-remount-fs to\n        fail because overlay mounts do not support reconfiguration.  Root\n        mount options are passed via the rootflags= kernel argument instead.\n\n        :type storage: an instance of InstallerStorage\n        \"\"\"\n        if self._payload_type != PAYLOAD_TYPE_RPM_OSTREE:\n            return\n\n        storage.fsset.exclude_from_fstab(\"/\")\n        log.debug(\"Excluded / from fstab for rpm-ostree payload\")\n\n    def _write_escrow_packets(self, storage, sysroot):\n        \"\"\"Write the escrow packets.\n\n"
+        }
+      ]
+    }
+  ]
+}

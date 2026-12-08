@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """0.1.8-A: destructive installation ONLY inside an isolated disposable QEMU VM."""
-import json, pathlib, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, time
+import json, os, pathlib, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, time
 
+upstream_trial = os.environ.get("LUMEN_QA_UPSTREAM_COMPOSEFS") == "1"
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
@@ -266,6 +267,16 @@ ln -s ../lumen-install-qa.timer /etc/systemd/system/timers.target.wants/lumen-in
 %end
 """
 ks = ks.replace("HASH_PLACEHOLDER", password_hash)
+if upstream_trial:
+    # Explicit graphical default; still execute noninteractive backend QA.
+    ks = ks.replace("firstboot --disable\n", "firstboot --disable\nxconfig --startxonboot\n", 1)
+    # Do not treat a later repaired boot as proof of the installer fix.
+    ks = ks.replace("if (( rc != 0 )) && test ! -e /etc/lumen-qa/repair-attempted; then", "if false; then", 1)
+    ks = ks.replace("check bootc status\n", """check python3 -c 'import pathlib; assert not any(len(x.split()) >= 2 and not x.lstrip().startswith("#") and x.split()[1] == "/" for x in pathlib.Path("/etc/fstab").read_text().splitlines())'
+check bash -c 'findmnt -n -o OPTIONS /sysroot | grep -Eq "(^|,)compress=zstd:1(,|$)"'
+check bootc status
+""", 1)
+
 installer = r"""#!/bin/bash
 set -Eeuo pipefail
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -324,6 +335,12 @@ export LC_ALL="$LANG"
 systemctl set-environment "LANG=$LANG" "LC_ALL=$LC_ALL"
 locale
 python3 -c 'import locale,os; assert os.environ["LANG"]; locale.setlocale(locale.LC_ALL,""); print("QA_LOCALE_OK",os.environ["LANG"])'
+if test -f "$dir/PATCH.JSON"; then
+    echo QA_UPSTREAM_PATCH_BEGIN
+    # Strict patch must match all original source hunks before any write.
+    # Apply before starting the Anaconda D-Bus modules or the installer.
+    python3 "$dir/PATCH.PY" "$dir/PATCH.JSON"
+fi
 echo CHECK_ANACONDA_OPTIONS
 anaconda --help > /tmp/lumen-anaconda-help.txt
 grep -E -- 'cmdline|kickstart' /tmp/lumen-anaconda-help.txt
@@ -402,7 +419,12 @@ echo LUMEN_QA_ONLY_ROOT_CONSOLE
 bash "$dir/INSTALL.SH"
 """
 # No host block device, network, shared folders, or arbitrary user-supplied disk is passed to QEMU.
-for name, data in [("QA.KS", ks), ("INSTALL.SH", installer), ("LAUNCH.SH", launcher), ("ROOT.SH", root_launcher)]:
+qa_files = [("QA.KS", ks), ("INSTALL.SH", installer), ("LAUNCH.SH", launcher), ("ROOT.SH", root_launcher)]
+if upstream_trial:
+    here = pathlib.Path(__file__).resolve().parent
+    qa_files += [("PATCH.PY", (here / "apply-anaconda-upstream-qa.py").read_text()),
+                 ("PATCH.JSON", (here / "anaconda-composefs-upstream.json").read_text())]
+for name, data in qa_files:
     tmp = out / name
     tmp.write_text(data)
     subprocess.run(["mcopy", "-i", str(media), str(tmp), "::" + name], check=True)
@@ -580,6 +602,8 @@ try:
         baseline_ok = passed
         if passed:
             break
+        if upstream_trial:
+            raise RuntimeError("Patched installer first boot NOT APPROVED; no recovery attempted")
         # Allow only the explicit repair sequence to shut the VM down.
         deadline = time.monotonic() + 240
         while vm.p.poll() is None and time.monotonic() < deadline:
