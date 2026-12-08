@@ -63,7 +63,8 @@ jobs:
           path: |
             evidence/status.txt
             evidence/qa-boot-media.txt
-            evidence/installed-report.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
             evidence/*-command.txt
             evidence/*-qemu.log
             evidence/*-serial.log

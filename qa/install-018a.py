@@ -79,9 +79,22 @@ set -u
 exec >/dev/ttyS0 2>&1
 echo LUMEN_INSTALLED_QA_BEGIN
 rc=0
+failures=()
 check() {
-    if "$@"; then echo "PASS $*"; else echo "FAIL $*"; rc=1; fi
+    if "$@"; then echo "PASS $*"; else echo "FAIL $*"; failures+=("$*"); rc=1; fi
 }
+echo "QA_STAGE=$(test -e /etc/lumen-qa/repair-attempted && echo repaired || echo baseline)"
+echo "=== Installed boot diagnostics ==="
+systemctl get-default
+systemctl is-enabled sddm.service display-manager.service || true
+systemctl status display-manager.service systemd-remount-fs.service --no-pager -l || true
+journalctl -b -u systemd-remount-fs.service -u bootc-fstab-edit.service -u display-manager.service -u sddm.service --no-pager -n 100 || true
+cat /etc/fstab
+findmnt -n -o SOURCE,FSTYPE,OPTIONS /sysroot
+findmnt -n -o SOURCE,FSTYPE,OPTIONS /var
+getent passwd clamupdate
+ls -ldZ /var/lib /var/lib/clamav || true
+namei -l /var/lib/clamav || true
 cat /etc/os-release
 cat /proc/cmdline
 findmnt /
@@ -96,6 +109,8 @@ check test -e /run/ostree-booted
 check bash -c 'test "$(getenforce)" = Enforcing'
 check systemctl is-active firewalld
 check systemctl is-active graphical.target
+check systemctl is-active display-manager.service
+check bash -c 'findmnt -n -o OPTIONS / | tr , "\\n" | grep -Fx ro'
 check bootc status
 check bash -c 'bootc status --json | python3 -c "import json,sys; assert json.load(sys.stdin)[\"status\"][\"booted\"]"'
 check ostree admin status
@@ -123,6 +138,81 @@ if test "$avrc" -ne 0 && test "$avrc" -ne 2; then rc=1; fi
 echo LUMEN_INSTALLED_QA_RC=$rc
 echo LUMEN_INSTALLED_QA_END
 sync
+# Never count a repaired VM as an unmodified baseline pass.
+# Only this disposable installed disk may receive a single recovery trial.
+if (( rc != 0 )) && test ! -e /etc/lumen-qa/repair-attempted; then
+    for failure in "${failures[@]}"; do
+        case "$failure" in
+            "systemctl is-active graphical.target"|"systemctl is-active display-manager.service"|"runuser -u clamupdate -- test -w /var/lib/clamav"|'bash -c test "$(systemctl --failed --no-legend --plain | wc -l)" -eq 0') ;;
+            *) echo "QA_REPAIR_REFUSED unexpected failure: $failure"; exit "$rc";;
+        esac
+    done
+    echo LUMEN_QA_REPAIR_BEGIN
+    touch /etc/lumen-qa/repair-attempted
+    # Preserve a precise snapshot. Never mask remount-fs, turn SELinux off,
+    # or change the ComposeFS root to writable.
+    if systemctl is-failed --quiet systemd-remount-fs.service; then
+        if journalctl -b -u systemd-remount-fs.service --no-pager | grep -Ei 'overlay: No changes allowed in reconfigure|overlay.*reconfigur' >/dev/null; then
+            python3 - <<'FSTAB_QA'
+import pathlib, shlex, shutil, subprocess
+p = pathlib.Path("/etc/fstab")
+text = p.read_text()
+lines = text.splitlines(keepends=True)
+roots = [(i, line.split()) for i, line in enumerate(lines)
+         if line.strip() and not line.lstrip().startswith("#") and len(line.split()) >= 4 and line.split()[1] == "/"]
+if len(roots) != 1:
+    raise SystemExit("QA fstab repair refused: expected one root entry")
+i, fields = roots[0]
+args = dict(x.split("=", 1) for x in shlex.split(pathlib.Path("/proc/cmdline").read_text()) if "=" in x)
+if fields[2] != "btrfs" or fields[0] != args.get("root") or not args.get("rootflags"):
+    raise SystemExit("QA fstab repair refused: root device/type mismatch")
+old = args["rootflags"]
+flags = old.split(",")
+opts = fields[3].split(",")
+subvol = [o.split("=",1)[1].lstrip("/") for o in opts if o.startswith("subvol=")]
+current = [o.split("=",1)[1].lstrip("/") for o in flags if o.startswith("subvol=")]
+if len(subvol) != 1 or subvol != current:
+    raise SystemExit("QA fstab repair refused: subvolume mismatch")
+for opt in opts:
+    if opt.startswith("subvol=") or opt in ("ro", "rw", "defaults"):
+        continue
+    if opt in flags:
+        continue
+    if opt.startswith("compress=") and not any(x.startswith("compress=") for x in flags):
+        flags.append(opt)
+    else:
+        raise SystemExit("QA fstab repair refused: unhandled option " + opt)
+if flags != old.split(","):
+    subprocess.run(["rpm-ostree", "kargs", "--delete=rootflags="+old, "--append=rootflags="+",".join(flags)], check=True)
+shutil.copy2(p, "/etc/lumen-qa/fstab.before")
+lines[i] = "# Lumen QA trial (ComposeFS root configured through kernel arguments): " + lines[i]
+p.write_text("".join(lines))
+print("QA_FSTAB_REPAIR_APPLIED")
+FSTAB_QA
+            echo "QA_FSTAB_REPAIR_RC=$?"
+        else
+            echo "QA_FSTAB_REPAIR_SKIPPED: expected overlay error not confirmed"
+        fi
+    fi
+    if ! systemctl is-active --quiet graphical.target || ! systemctl is-active --quiet display-manager.service; then
+        if test "$(systemctl show sddm.service -p LoadState --value)" = loaded; then
+            systemctl enable sddm.service && systemctl set-default graphical.target
+            echo "QA_GRAPHICAL_REPAIR_RC=$?"
+        else
+            echo "QA_GRAPHICAL_REPAIR_SKIPPED: SDDM missing or masked"
+        fi
+    fi
+    if ! runuser -u clamupdate -- test -w /var/lib/clamav; then
+        if getent passwd clamupdate && getent group clamupdate && test ! -L /var/lib/clamav; then
+            printf 'd /var/lib/clamav 0755 clamupdate clamupdate -\n' > /etc/tmpfiles.d/lumen-qa-clamav.conf
+            systemd-tmpfiles --create /etc/tmpfiles.d/lumen-qa-clamav.conf && restorecon -v /var/lib/clamav
+            echo "QA_AV_REPAIR_RC=$?"
+        fi
+    fi
+    echo LUMEN_QA_REPAIR_END
+    sync
+    systemctl poweroff
+fi
 exit "$rc"
 """
 ks = """#version=DEVEL
@@ -453,26 +543,49 @@ try:
         raise RuntimeError("No successful installer launch evidence")
     vm.close()
     vm = None
-    # Cold boot, identical EFI variable store, NO ISO or QA USB connected.
-    vm = VM("installed", False)
-    deadline = time.monotonic() + 600
-    report = ""
-    while time.monotonic() < deadline and vm.p.poll() is None:
-        time.sleep(15)
-        report = vm.read_serial()
-        if "LUMEN_INSTALLED_QA_END" in report:
+    # Baseline report and optional recovery trial, same disk and EFI state.
+    # NO ISO or QA USB connected for either boot.
+    baseline_ok = False
+    for phase in ("installed", "installed-repair"):
+        vm = VM(phase, False)
+        deadline = time.monotonic() + 600
+        report = ""
+        while time.monotonic() < deadline:
+            report = vm.read_serial()
+            if "LUMEN_INSTALLED_QA_END" in report or vm.p.poll() is not None:
+                break
+            time.sleep(10)
+        if vm.p.poll() is None:
+            vm.shot(phase + "-screen")
+        if "LUMEN_INSTALLED_QA_BEGIN" not in report or "LUMEN_INSTALLED_QA_END" not in report:
+            raise RuntimeError(phase + ": installed-system evidence missing")
+        report = report.split("LUMEN_INSTALLED_QA_BEGIN", 1)[1].split("LUMEN_INSTALLED_QA_END", 1)[0]
+        (out / (phase + "-report.txt")).write_text(report)
+        print("=== " + phase + " ===\n" + report, flush=True)
+        passed = "LUMEN_INSTALLED_QA_RC=0" in report.splitlines() and not any(x.startswith("FAIL ") for x in report.splitlines())
+        if phase == "installed-repair":
+            if passed:
+                (out / "repair-trial.txt").write_text("PASS: recovery trial only; original installed baseline failed\n")
+                raise RuntimeError("Original baseline NOT APPROVED; recovery trial passed")
+            raise RuntimeError("Original baseline and recovery trial NOT APPROVED")
+        baseline_ok = passed
+        if passed:
             break
-        vm.shot("04-installed-progress")
-    if vm.p.poll() is None:
-        vm.shot("05-installed")
-    if "LUMEN_INSTALLED_QA_BEGIN" not in report or "LUMEN_INSTALLED_QA_END" not in report:
-        raise RuntimeError("Installed-system first boot evidence missing")
-    report = report.split("LUMEN_INSTALLED_QA_BEGIN", 1)[1].split("LUMEN_INSTALLED_QA_END", 1)[0]
-    (out / "installed-report.txt").write_text(report)
-    print(report, flush=True)
-    if "LUMEN_INSTALLED_QA_RC=0" not in report.splitlines() or any(x.startswith("FAIL ") for x in report.splitlines()):
-        raise RuntimeError("Installed-system assertions failed")
-    (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; QA-only diagnostic boot; GUI authorization and online QA not approved\n")
+        # Allow only the explicit repair sequence to shut the VM down.
+        deadline = time.monotonic() + 240
+        while vm.p.poll() is None and time.monotonic() < deadline:
+            if "QA_REPAIR_REFUSED" in vm.read_serial():
+                raise RuntimeError("Recovery trial refused; baseline assertions failed")
+            time.sleep(5)
+        serial = vm.read_serial()
+        if vm.p.poll() is None or vm.p.returncode != 0 or "LUMEN_QA_REPAIR_END" not in serial:
+            raise RuntimeError("Recovery trial not completed; baseline assertions failed")
+        (out / "repair-trial.txt").write_text(serial.split("LUMEN_QA_REPAIR_BEGIN", 1)[-1].split("LUMEN_QA_REPAIR_END",1)[0])
+        vm.close()
+        vm = None
+    if not baseline_ok:
+        raise RuntimeError("Baseline not approved")
+    (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; GUI authorization and online QA not approved\n")
 except Exception as e:
     (out / "status.txt").write_text("NOT APPROVED: " + str(e) + "\n")
     raise
