@@ -20,6 +20,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
       - uses: actions/download-artifact@v4
         with:
           name: Lumen-0.1.7-EXPERIMENTAL-x86_64
@@ -39,7 +54,7 @@ jobs:
       - name: Install local bootc payload and cold boot without installation media
         run: python3 qa/install-018a.py iso/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso evidence
       - name: Verify original ISO remained unchanged
-        if: always()
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
         run: cd iso && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

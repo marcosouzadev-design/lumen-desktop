@@ -91,3 +91,7 @@ Drop-in [Service] ExecCondition=/usr/sbin/mcelog --is-cpu-supported no squashfs 
 
 - Fast source 47950441334 aprovado em 10s, 12 testes. Instalação em 6m23s falhou após início real do Anaconda 45.30-1.fc45, na ativação do teclado/localização (AnacondaError: 'LANG'). Secure Boot, SELinux Enforcing, disco virtual de 40 GiB e presença do payload local verificados antes da falha. SHA256 da ISO original preservado. A consulta sudo do instalador gráfico também retornou autenticação exigida; autorização gráfica ainda pendente.
 - Revisão 4: estabelecer locale UTF-8 disponível no ambiente do processo e do gerenciador systemd da VM Live descartável, validar locale antes do lançamento e remover opção Kickstart --nontp descontinuada. Sem alterar ISO de produto, permissões, payload ou critérios de aprovação. Resultado pendente.
+
+### 0.1.8-A — revisão 4, regressão de automação
+
+- Fast source 47955535151 falhou em 8s por SyntaxError: unterminated string literal em qa/install-018a.py; a substituição textual expandiu referências especiais de replacement e duplicou trechos do script. Não é falha da ISO nem do Anaconda. Recuperar fonte da revisão 3 e aplicar locale por substituição literal, mantendo as demais verificações. Gate obrigatório de compilação Python e sintaxe dos quatro scripts Bash antes de baixar ISO no próprio workflow de instalação. Resultados da correção ainda pendentes.
