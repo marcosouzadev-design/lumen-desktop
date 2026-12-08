@@ -2,10 +2,6 @@ name: Lumen Desktop - Beta 1 integrated engineering candidate
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-beta-1.yml'
 
 permissions:
   contents: read
@@ -137,11 +133,21 @@ jobs:
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
       - name: Finalize Live labels and verify compressed filesystem and boot structure
         run: bash qa/finalize-managed-017.sh original/Lumen-Beta1-RAW-x86_64.iso output/Lumen-Beta1-ENGINEERING-x86_64.iso
+      - name: Require complete finalized ISO before upload
+        run: |
+          set -euo pipefail
+          cd output
+          test -s Lumen-Beta1-ENGINEERING-x86_64.iso
+          test -s SHA256SUMS
+          test "$(stat -c %s Lumen-Beta1-ENGINEERING-x86_64.iso)" -gt 1073741824
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-Beta1-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumen-Beta1-EXPERIMENTAL-x86_64
+          name: Lumen-Beta1-ENGINEERING-x86_64
           path: |
-            output/Lumen-Beta1-EXPERIMENTAL-x86_64.iso
+            output/Lumen-Beta1-ENGINEERING-x86_64.iso
             output/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
@@ -167,7 +173,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Lumen-Beta1-EXPERIMENTAL-x86_64
+          name: Lumen-Beta1-ENGINEERING-x86_64
           path: iso
       - name: Verify candidate
         run: cd iso && sha256sum -c SHA256SUMS
@@ -181,7 +187,7 @@ jobs:
           mkdir -p evidence
           lscpu | tee evidence/host-cpu.txt
       - name: Verify boot, security, MCE, apps and offline managed AV
-        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-Beta1-EXPERIMENTAL-x86_64.iso evidence
+        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-Beta1-ENGINEERING-x86_64.iso evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

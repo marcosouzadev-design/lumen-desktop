@@ -1,0 +1,162 @@
+name: Lumen Desktop - Beta 1 qualification from existing RAW ISO
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-beta-1-recovery.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-beta-1-recovery
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Beta1-RAW-x86_64
+          run-id: 48025328354
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify newly composed ISO
+        run: cd original && sha256sum -c SHA256SUMS
+      - name: Prepare finalization tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools isomd5sum
+          bash -n qa/finalize-managed-017.sh
+          bash -n qa/relabel-live-root.sh
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
+      - name: Finalize Live labels and verify compressed filesystem and boot structure
+        run: bash qa/finalize-managed-017.sh original/Lumen-Beta1-RAW-x86_64.iso output/Lumen-Beta1-ENGINEERING-x86_64.iso
+      - name: Require complete finalized ISO before upload
+        run: |
+          set -euo pipefail
+          cd output
+          test -s Lumen-Beta1-ENGINEERING-x86_64.iso
+          test -s SHA256SUMS
+          test "$(stat -c %s Lumen-Beta1-ENGINEERING-x86_64.iso)" -gt 1073741824
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-Beta1-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-Beta1-ENGINEERING-x86_64
+          path: |
+            output/Lumen-Beta1-ENGINEERING-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-Beta1-finalize-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+  boot:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Beta1-ENGINEERING-x86_64
+          path: iso
+      - name: Verify candidate
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-av-managed-017.py qa/test-live-apps.py qa/test-av-managed-017.py
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+      - name: Verify boot, security, MCE, apps and offline managed AV
+        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-Beta1-ENGINEERING-x86_64.iso evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-Beta1-qa-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  installed-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Beta1-ENGINEERING-x86_64
+          path: iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Install local bootc payload and cold boot without installation media
+        run: python3 qa/install-018a.py iso/Lumen-Beta1-ENGINEERING-x86_64.iso evidence
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-Beta1-installed-secure-evidence
+          path: |
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
