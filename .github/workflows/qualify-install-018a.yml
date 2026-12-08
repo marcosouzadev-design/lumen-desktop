@@ -31,19 +31,23 @@ jobs:
       - name: Prepare isolated Secure Boot installation
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
           test -c /dev/kvm
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
       - name: Install local bootc payload and cold boot without installation media
         run: python3 qa/install-018a.py iso/Lumen-0.1.7-EXPERIMENTAL-x86_64.iso evidence
+      - name: Verify original ISO remained unchanged
+        if: always()
+        run: cd iso && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Lumen-0.1.8-A-installed-secure-evidence
           path: |
             evidence/status.txt
+            evidence/qa-boot-media.txt
             evidence/installed-report.txt
             evidence/*-command.txt
             evidence/*-qemu.log

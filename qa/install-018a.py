@@ -1,11 +1,65 @@
 #!/usr/bin/env python3
 """0.1.8-A: destructive installation ONLY inside an isolated disposable QEMU VM."""
-import json, pathlib, secrets, shutil, socket, subprocess, sys, time
+import json, pathlib, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, time
 
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
 out.mkdir(parents=True, exist_ok=True)
+
+def qa_boot_media(original):
+    """Private test-only derivative: change only GRUB text, never the payload."""
+    candidate = out / "PRIVATE-QA-ONLY.iso"
+    if candidate.exists():
+        raise RuntimeError("Refusing to reuse a QA-only ISO")
+    result = subprocess.run(["xorriso", "-indev", original, "-find", "/", "-name",
+        "grub.cfg", "-exec", "echo", "--"], text=True, capture_output=True, check=True)
+    paths = []
+    for line in result.stdout.splitlines():
+        fields = shlex.split(line)
+        if len(fields) == 1 and fields[0].startswith("/") and fields[0].endswith("/grub.cfg"):
+            paths.append(fields[0])
+    if not paths:
+        raise RuntimeError("No external GRUB configuration discovered; QA ISO not created")
+    with tempfile.TemporaryDirectory(prefix="lumen-grub-qa-") as tmp:
+        temp = pathlib.Path(tmp)
+        maps = []
+        changes = []
+        for i, path in enumerate(dict.fromkeys(paths)):
+            file = temp / (str(i) + ".cfg")
+            subprocess.run(["xorriso", "-osirrox", "on", "-indev", original,
+                "-extract", path, str(file)], check=True)
+            old = file.read_text()
+            lines = []
+            count = 0
+            for line in old.splitlines(keepends=True):
+                if re.match(r"^\s*linux(?:efi|16)?\s+", line) and "rd.live.image" in line:
+                    if "enforcing=1" not in line or "systemd.debug" in line or line.rstrip().endswith("\\"):
+                        raise RuntimeError("Unexpected Live kernel command line; refuse QA change")
+                    line = line.rstrip("\r\n") + " systemd.debug_shell=1\n"
+                    count += 1
+                lines.append(line)
+            if count:
+                file.write_text("".join(lines))
+                maps += ["-map", str(file), path]
+                changes.append(f"{path}: {count} Live entries")
+        if not maps:
+            raise RuntimeError("No Live GRUB kernel entries found")
+        subprocess.run(["xorriso", "-indev", original, "-outdev", str(candidate),
+            *maps, "-boot_image", "any", "replay", "-commit", "-end"], check=True)
+        subprocess.run(["implantisomd5", "--force", str(candidate)], check=True)
+        subprocess.run(["checkisomd5", str(candidate)], check=True)
+        for name in ("vmlinuz", "initrd.img"):
+            for label, image in (("old", original), ("new", str(candidate))):
+                subprocess.run(["xorriso", "-osirrox", "on", "-indev", image,
+                    "-extract", "/images/pxeboot/" + name, str(temp / (label + "-" + name))], check=True)
+            subprocess.run(["cmp", str(temp / ("old-" + name)), str(temp / ("new-" + name))], check=True)
+        (out / "qa-boot-media.txt").write_text(
+            "PRIVATE QA DERIVATIVE ONLY; original ISO and embedded payload unchanged; "
+            "debug console is for isolated installation backend test, not production authorization.\n"
+            + "\n".join(changes) + "\n")
+    return str(candidate)
+
 disk = out / "target.qcow2"
 media = out / "qa-media.img"
 if disk.exists() or media.exists():
@@ -35,6 +89,9 @@ lsblk -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS
 check test -d /sys/firmware/efi
 check bash -c 'mokutil --sb-state | grep -Fx "SecureBoot enabled"'
 check bash -c '! grep -qw rd.live.image /proc/cmdline'
+check bash -c '! grep -Eq "systemd[.]debug[-_]shell|rd[.]systemd[.]debug[-_]shell" /proc/cmdline'
+check bash -c '! systemctl is-active --quiet debug-shell.service'
+check bash -c '! systemctl is-enabled --quiet debug-shell.service'
 check test -e /run/ostree-booted
 check bash -c 'test "$(getenforce)" = Enforcing'
 check systemctl is-active firewalld
@@ -176,18 +233,29 @@ set -u
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 # Record even sudo failures or missing guest commands, before requesting root.
 exec > >(tee "$dir/INSTALL.LOG") 2>&1
-echo LUMEN_LAUNCH_BEGIN
+echo LUMEN_AUTH_PROBE_BEGIN
 id
-ls -l "$dir/INSTALL.SH"
+path=$(command -v anaconda)
+echo "ANACONDA_PATH=$path"
+sudo -n -l "$path" --kickstart=/usr/share/anaconda/interactive-defaults.ks --webui
+echo "LUMEN_INTERACTIVE_SUDO_LIST_RC=$?"
+# Read-only authorization probe. Do not launch installation from this session.
 sync
-sudo -n bash "$dir/INSTALL.SH"
-rc=$?
-echo LUMEN_LAUNCH_RC=$rc
+echo LUMEN_AUTH_PROBE_END
 sync
-exit "$rc"
+"""
+root_launcher = r"""#!/bin/bash
+set -Eeuo pipefail
+dir=$(cd -- "$(dirname -- "$0")" && pwd)
+exec > >(tee -a "$dir/INSTALL.LOG") 2>&1
+test "$(id -u)" -eq 0
+grep -qw rd.live.image /proc/cmdline
+grep -qw systemd.debug_shell=1 /proc/cmdline
+echo LUMEN_QA_ONLY_ROOT_CONSOLE
+bash "$dir/INSTALL.SH"
 """
 # No host block device, network, shared folders, or arbitrary user-supplied disk is passed to QEMU.
-for name, data in [("QA.KS", ks), ("INSTALL.SH", installer), ("LAUNCH.SH", launcher)]:
+for name, data in [("QA.KS", ks), ("INSTALL.SH", installer), ("LAUNCH.SH", launcher), ("ROOT.SH", root_launcher)]:
     tmp = out / name
     tmp.write_text(data)
     subprocess.run(["mcopy", "-i", str(media), str(tmp), "::" + name], check=True)
@@ -284,6 +352,7 @@ class VM:
 
 vm = None
 try:
+    iso = qa_boot_media(iso)
     vm = VM("install", True)
     time.sleep(150)
     vm.shot("01-live")
@@ -297,6 +366,15 @@ try:
     time.sleep(5)
     vm.shot("02-mounted")
     vm.type_text("bash /run/media/liveuser/LUMENQA/LAUNCH.SH")
+    vm.key("ret")
+    time.sleep(8)
+    vm.shot("02-auth-probe")
+    # Switch to the diagnostic console of the disposable QA derivative only.
+    # It must never be installed, distributed or used to approve GUI authorization.
+    vm.key("ctrl-alt-f9")
+    time.sleep(3)
+    vm.shot("02-qa-root-console")
+    vm.type_text("bash /run/media/liveuser/LUMENQA/ROOT.SH")
     vm.key("ret")
     # Save immediate evidence rather than overwriting it with a blank display.
     for elapsed, delay in [(5,5),(20,15),(60,40),(120,60)]:
@@ -346,7 +424,7 @@ try:
     print(report, flush=True)
     if "LUMEN_INSTALLED_QA_RC=0" not in report.splitlines() or any(x.startswith("FAIL ") for x in report.splitlines()):
         raise RuntimeError("Installed-system assertions failed")
-    (out / "status.txt").write_text("PASS: isolated Secure Boot installation and cold boot; offline only\n")
+    (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; QA-only diagnostic boot; GUI authorization and online QA not approved\n")
 except Exception as e:
     (out / "status.txt").write_text("NOT APPROVED: " + str(e) + "\n")
     raise
@@ -365,3 +443,4 @@ finally:
         safe = re.sub(r'\$6\$[^\s]+', '[REDACTED_HASH]', safe)
         dest.write_text(safe)
         print("=== GUEST INSTALLER CONSOLE ===\n" + safe[-12000:], flush=True)
+    (out / "PRIVATE-QA-ONLY.iso").unlink(missing_ok=True)
