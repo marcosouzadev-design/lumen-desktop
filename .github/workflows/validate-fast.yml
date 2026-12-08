@@ -44,4 +44,5 @@ jobs:
           unzip -q Lumen-Desktop-0.1-kit-build.zip -d "$tmp"
           bash qa/prepare-source-fixes.sh "$tmp/lumen-build"
           bash qa/prepare-managed-av-017.sh "$tmp/lumen-build"
+          bash qa/prepare-installed-beta.sh "$tmp/lumen-build"
           python3 "$tmp/lumen-build/tests/test_source.py"

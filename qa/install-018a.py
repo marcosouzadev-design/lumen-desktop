@@ -86,9 +86,10 @@ check() {
 echo "QA_STAGE=$(test -e /etc/lumen-qa/repair-attempted && echo repaired || echo baseline)"
 echo "=== Installed boot diagnostics ==="
 systemctl get-default
-systemctl is-enabled sddm.service display-manager.service || true
+systemctl is-enabled plasmalogin.service display-manager.service || true
+systemctl show display-manager.service -p Id -p LoadState -p UnitFileState -p ActiveState
 systemctl status display-manager.service systemd-remount-fs.service --no-pager -l || true
-journalctl -b -u systemd-remount-fs.service -u bootc-fstab-edit.service -u display-manager.service -u sddm.service --no-pager -n 100 || true
+journalctl -b -u systemd-remount-fs.service -u bootc-fstab-edit.service -u display-manager.service -u plasmalogin.service --no-pager -n 100 || true
 cat /etc/fstab
 findmnt -n -o SOURCE,FSTYPE,OPTIONS /sysroot
 findmnt -n -o SOURCE,FSTYPE,OPTIONS /var
@@ -108,8 +109,11 @@ check bash -c '! systemctl is-enabled --quiet debug-shell.service'
 check test -e /run/ostree-booted
 check bash -c 'test "$(getenforce)" = Enforcing'
 check systemctl is-active firewalld
+check bash -c 'test "$(systemctl get-default)" = graphical.target'
 check systemctl is-active graphical.target
 check systemctl is-active display-manager.service
+check systemctl is-active plasmalogin.service
+check bash -c 'test "$(systemctl show display-manager.service -p Id --value)" = plasmalogin.service'
 check bash -c 'findmnt -n -o OPTIONS / | tr , "\\n" | grep -Fx ro'
 check bootc status
 check bash -c 'bootc status --json | python3 -c "import json,sys; assert json.load(sys.stdin)[\"status\"][\"booted\"]"'
@@ -143,7 +147,7 @@ sync
 if (( rc != 0 )) && test ! -e /etc/lumen-qa/repair-attempted; then
     for failure in "${failures[@]}"; do
         case "$failure" in
-            "systemctl is-active graphical.target"|"systemctl is-active display-manager.service"|"runuser -u clamupdate -- test -w /var/lib/clamav"|'bash -c test "$(systemctl --failed --no-legend --plain | wc -l)" -eq 0') ;;
+            'bash -c test "$(systemctl get-default)" = graphical.target'|"systemctl is-active graphical.target"|"systemctl is-active display-manager.service"|"systemctl is-active plasmalogin.service"|"runuser -u clamupdate -- test -w /var/lib/clamav"|'bash -c test "$(systemctl --failed --no-legend --plain | wc -l)" -eq 0') ;;
             *) echo "QA_REPAIR_REFUSED unexpected failure: $failure"; exit "$rc";;
         esac
     done
@@ -195,11 +199,16 @@ FSTAB_QA
         fi
     fi
     if ! systemctl is-active --quiet graphical.target || ! systemctl is-active --quiet display-manager.service; then
-        if test "$(systemctl show sddm.service -p LoadState --value)" = loaded; then
-            systemctl enable sddm.service && systemctl set-default graphical.target
+        # Fedora 45 Kinoite uses Plasma Login Manager, not SDDM.
+        # Do not replace a working alias or unmask an unknown service.
+        if test "$(systemctl show display-manager.service -p Id --value)" = plasmalogin.service &&
+           test "$(systemctl show plasmalogin.service -p LoadState --value)" = loaded &&
+           systemctl is-enabled --quiet plasmalogin.service; then
+            systemctl set-default graphical.target &&
+                test "$(systemctl get-default)" = graphical.target
             echo "QA_GRAPHICAL_REPAIR_RC=$?"
         else
-            echo "QA_GRAPHICAL_REPAIR_SKIPPED: SDDM missing or masked"
+            echo "QA_GRAPHICAL_REPAIR_SKIPPED: expected enabled Plasma Login Manager not found"
         fi
     fi
     if ! runuser -u clamupdate -- test -w /var/lib/clamav; then
