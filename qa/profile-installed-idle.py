@@ -60,6 +60,43 @@ def profile():
         if i<2:
             time.sleep(15)
     print(f"QA_IDLE_MEDIAN_KIB={int(statistics.median(samples))}",flush=True)
+    # Read-only diagnostics after sampling: never stop or disable services.
+    print("QA_PERFORMANCE_DIAGNOSTICS_BEGIN", flush=True)
+    def capture(args):
+        print("QA_DIAGNOSTIC_COMMAND=" + " ".join(args), flush=True)
+        try:
+            p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=20)
+            print(p.stdout[-16000:], flush=True)
+            print("QA_DIAGNOSTIC_RC=" + str(p.returncode), flush=True)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print("QA_DIAGNOSTIC_UNAVAILABLE=" + str(e), flush=True)
+    unit = "fedora-atomic-desktop-mandb-update.service"
+    capture(["systemctl", "cat", unit])
+    capture(["systemctl", "show", unit, "-p", "Before", "-p", "After",
+             "-p", "Wants", "-p", "Requires", "-p", "ExecStart", "-p", "Result"])
+    capture(["systemctl", "list-dependencies", "--reverse", unit, "--no-pager"])
+    capture(["systemd-analyze", "blame", "--no-pager"])
+    env = ["runuser", "-u", "lumenqa", "--", "env",
+           f"XDG_RUNTIME_DIR=/run/user/{uid}",
+           f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"]
+    capture(env + ["systemctl", "--user", "list-units", "--type=service", "--no-pager"])
+    import shutil
+    qdbus = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or "/usr/lib64/qt6/bin/qdbus"
+    capture(env + [qdbus, "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation"])
+    for proc in pathlib.Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            name = (proc / "comm").read_text().strip()
+            if name not in ("plasmashell", "kwin_wayland", "plasma-keyboard"):
+                continue
+            print(f"QA_MEMORY_DETAIL={name} pid={proc.name}", flush=True)
+            print((proc / "smaps_rollup").read_text(), flush=True)
+            print("QA_PROCESS_CGROUP=" + (proc / "cgroup").read_text(), flush=True)
+        except OSError:
+            continue
+    print("QA_PERFORMANCE_DIAGNOSTICS_END", flush=True)
     print("QA_IDLE_PROFILE=pass; diagnostic not a RAM target pass",flush=True)
 
 if __name__ == "__main__":

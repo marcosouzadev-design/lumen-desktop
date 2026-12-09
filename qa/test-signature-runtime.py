@@ -31,3 +31,19 @@ out=evaluate("""
 """)
 assert "SIGNATURE_REAL_READBACK=pass" in out, "Missing real Plasma readback marker"
 print("SIGNATURE_RUNTIME=pass",flush=True)
+
+# Diagnostic only. The GUI authorization blocker must not be bypassed in QA.
+# Do not launch the installer or attempt an authenticated operation.
+print("QA_INSTALLER_AUTH_DIAGNOSTICS_BEGIN", flush=True)
+for args in (["id"], ["sudo", "-n", "-l"],
+             ["rpm", "-q", "anaconda", "polkit", "sudo"],
+             ["stat", "-c", "%A %U:%G %n", "/usr/bin/lumen-install"]):
+    try:
+        p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=15)
+        print("QA_AUTH_COMMAND=" + " ".join(args), flush=True)
+        print(p.stdout[-8000:], flush=True)
+        print("QA_AUTH_RC=" + str(p.returncode), flush=True)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("QA_AUTH_DIAGNOSTIC_UNAVAILABLE=" + str(e), flush=True)
+print("QA_INSTALLER_AUTH_DIAGNOSTICS_END; not an interactive installer pass", flush=True)
