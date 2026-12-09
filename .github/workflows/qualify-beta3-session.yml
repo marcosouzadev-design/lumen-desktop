@@ -51,7 +51,7 @@ jobs:
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Verify installed session R3 with preserved Plasma Login configuration
+      - name: Verify installed session R4 with KConfig preflight and explicit boolean readback
         env:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_INSTALLED_SESSION: '1'
