@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+# Optional applications only. Never run an EXE/MSI or download a Windows image automatically.
+choice=$(kdialog --menu 'Lumen Compatibility | Windows e jogos' \
+    bottles 'Bottles — Wine em ambiente Flatpak' \
+    steam 'Steam — Proton (ativação pelo Steam)' \
+    heroic 'Heroic — jogos compatíveis' \
+    flatseal 'Flatseal — revisar permissões dos aplicativos' \
+    status 'Diagnóstico dos componentes de compatibilidade' \
+    scan 'Verificar arquivo EXE ou MSI' \
+    vm 'Máquina virtual Windows (ISO e licença próprias)' || true)
+case "$choice" in
+    bottles) app=com.usebottles.bottles;;
+    steam) app=com.valvesoftware.Steam;;
+    heroic) app=com.heroicgameslauncher.hgl;;
+    flatseal) app=com.github.tchx84.Flatseal;;
+    status)
+        tmp=$(mktemp); trap 'rm -f -- "$tmp"' EXIT
+        {
+            for app in com.usebottles.bottles com.valvesoftware.Steam com.heroicgameslauncher.hgl com.github.tchx84.Flatseal; do
+                if flatpak info "$app" >/dev/null 2>&1; then printf '%s: instalado\n' "$app"; else printf '%s: não instalado\n' "$app"; fi
+            done
+            printf '\nKVM: '
+            if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then echo 'dispositivo acessível'; else echo 'indisponível ou sem permissão'; fi
+            printf '\nFerramentas de VM:\n'
+            for cmd in virt-manager virsh swtpm; do command -v "$cmd" || true; done
+            printf '\nAntivírus:\n'
+            lumen-av status || true
+            printf '\nCompatibilidade real de cada aplicativo deve ser testada. Wine não é uma fronteira de segurança.\n'
+        } > "$tmp" 2>&1
+        kdialog --title 'Diagnóstico de compatibilidade' --textbox "$tmp" 780 480
+        exit 0;;
+    scan)
+        file=$(kdialog --getopenfilename "$HOME" '*.exe *.EXE *.msi *.MSI|Executáveis Windows' || true)
+        [[ -n $file ]] || exit 0
+        # Reuse existing fail-closed scanner and dispatch. No execution of selected file.
+        exec lumen-compat "$file";;
+    vm)
+        if grep -qw rd.live.image /proc/cmdline; then kdialog --error 'Configure máquinas virtuais após instalar o Lumen.'; exit 1; fi
+        if ! command -v virt-manager >/dev/null; then kdialog --error 'Virt-Manager não disponível.'; exit 2; fi
+        kdialog --yesno 'Abrir Virt-Manager? Use sua própria mídia e licença Windows. A criação da VM e a alocação de memória e disco serão escolhidas por você.' || exit 0
+        exec virt-manager --connect qemu:///session;;
+    *) exit 0;;
+esac
+if flatpak info "$app" >/dev/null 2>&1; then
+    kdialog --yesno 'Aplicativo instalado. Abrir agora?' || exit 0
+    exec flatpak run "$app"
+fi
+kdialog --yesno 'Instalar aplicativo opcional do Flathub para este usuário? Requer internet. Revise as permissões; nenhum acesso adicional será concedido pelo Lumen.' || exit 0
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+exec flatpak install --user flathub "$app"
