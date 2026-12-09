@@ -463,7 +463,10 @@ test "$result" -eq 0
 echo LUMEN_ANACONDA_RETURNED_SUCCESS
 printf 'LUMEN_ANACONDA_RETURNED_SUCCESS\n' > /dev/ttyS0
 sync
-systemctl poweroff
+# Kickstart poweroff is the single owner of shutdown. Anaconda may have
+# already queued it; a second request races with the shutdown transaction.
+# The host still requires QEMU to exit cleanly and the cold-boot probe to pass.
+exit 0
 """
 launcher = r"""#!/bin/bash
 set -u
@@ -647,8 +650,12 @@ try:
             vm.shot(f"03-install-progress-{count:03d}")
     if vm.p.poll() is None:
         raise RuntimeError("Installation timed out after confirmed launch; examine evidence")
-    if vm.p.returncode != 0 or "LUMEN_INSTALL_START" not in vm.read_serial():
+    final_serial = vm.read_serial()
+    if "LUMEN_INSTALL_ERROR" in final_serial:
+        raise RuntimeError("Guest installer reported an error before shutdown")
+    if vm.p.returncode != 0 or "LUMEN_INSTALL_START" not in final_serial:
         raise RuntimeError("No successful installer launch evidence")
+    print("QA_INSTALL_VM_EXIT=clean; cold boot still required", flush=True)
     vm.close()
     vm = None
     # Baseline report and optional recovery trial, same disk and EFI state.

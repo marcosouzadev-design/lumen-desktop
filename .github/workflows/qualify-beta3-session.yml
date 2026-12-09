@@ -33,6 +33,13 @@ jobs:
           assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
           for script in scripts:
               subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          # Prevent reintroducing competing shutdown requests.
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          assert installer.rstrip().endswith("exit 0")
           print("INSTALL_SOURCE_GATE=pass")
           PY
       - uses: actions/download-artifact@v4
@@ -51,7 +58,7 @@ jobs:
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Verify installed session R4 with KConfig preflight and explicit boolean readback
+      - name: Verify installed session R5 with single-owner installer shutdown
         env:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_INSTALLED_SESSION: '1'
