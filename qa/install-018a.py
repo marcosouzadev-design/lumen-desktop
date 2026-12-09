@@ -288,10 +288,42 @@ if session_trial:
     session_probe = "echo \"=== Installed real user session and performance ===\"\nuid=$(id -u lumenqa)\necho \"QA_SESSION_UID=$uid\"\nsession_ok=0\nfor i in $(seq 1 30); do\n    while read -r session rest; do\n        if test \"$(loginctl show-session \"$session\" -p Name --value)\" = lumenqa &&\n           test \"$(loginctl show-session \"$session\" -p Type --value)\" = wayland &&\n           test \"$(loginctl show-session \"$session\" -p Active --value)\" = yes &&\n           test \"$(loginctl show-session \"$session\" -p Remote --value)\" = no &&\n           test \"$(loginctl show-session \"$session\" -p Seat --value)\" = seat0 &&\n           pgrep -u \"$uid\" -x plasmashell >/dev/null &&\n           pgrep -u \"$uid\" -x kwin_wayland >/dev/null; then\n            loginctl show-session \"$session\" -p Name -p Type -p Class -p Active -p Remote -p Seat\n            session_ok=1\n            break\n        fi\n    done < <(loginctl list-sessions --no-legend --no-pager)\n    test \"$session_ok\" -eq 0 || break\n    sleep 2\ndone\ncheck test \"$session_ok\" -eq 1\nif test \"$session_ok\" -eq 1; then\n    sleep 30\n    echo QA_PERFORMANCE_BEFORE_LAYOUT\n    systemd-analyze time\n    systemd-analyze critical-chain graphical.target\n    free -m\n    awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{printf \"QA_RAM_USED_ESTIMATE_KIB=%d\\n\",t-a}' /proc/meminfo\n    ps -eo comm,rss --sort=-rss | head -n 20\n    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR=\"/run/user/$uid\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=/run/user/$uid/bus\" python3 /etc/lumen-qa/session-test.py\n    sleep 30\n    echo QA_PERFORMANCE_AFTER_LAYOUT\n    free -m\n    awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{printf \"QA_RAM_USED_ESTIMATE_KIB=%d\\n\",t-a}' /proc/meminfo\n    ps -eo comm,rss --sort=-rss | head -n 20\n    check pgrep -u \"$uid\" -x plasmashell\n    check pgrep -u \"$uid\" -x kwin_wayland\n    check bash -c 'test \"$(systemctl --failed --no-legend --plain | wc -l)\" -eq 0'\nfi\n# This autologin is a QA fixture, not an authentication or OOBE pass.\necho QA_SESSION_AUTOMATED_LOGIN_ONLY\n"
     anchor = "ln -s ../lumen-install-qa.timer /etc/systemd/system/timers.target.wants/lumen-install-qa.timer\n"
     assert ks.count(anchor) == 1
-    ks = ks.replace(anchor, post_fixture + anchor, 1)
+    # Never let setup/autologin preparation prevent baseline collector activation.
+    # Separate %post and record a durable completion marker.
+    fixture = "%post --erroronfail --log=/root/lumen-session-post.log\nset -eux\n" + post_fixture
+    fixture += "touch /etc/lumen-qa/session-fixture-ready\n%end\n"
+    ks = ks.rstrip() + "\n" + fixture
+    # Validate the assembled Kickstart post bodies, including nested heredocs,
+    # before sending a destructive install to QEMU.
+    posts = re.findall(r"^%post[^\n]*\n(.*?)^%end[ \t]*$", ks, re.M | re.S)
+    assert len(posts) == 2, "Expected baseline and session post scripts"
+    for body in posts:
+        subprocess.run(["bash", "-n"], input=body, text=True, check=True)
+    print("QA_SESSION_POST_SYNTAX=pass", flush=True)
     anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
     assert ks.count(anchor) == 1
-    ks = ks.replace(anchor, session_probe + anchor, 1)
+    session_diagnostics = """echo "=== Session fixture diagnostics ==="
+check test -f /etc/lumen-qa/session-fixture-ready
+ls -ldZ /etc/lumen-qa /etc/lumen-qa/session-test.py /etc/plasma-setup-done /etc/plasmalogin.conf || true
+systemctl status lumen-install-qa.timer plasma-setup.service plasmalogin.service --no-pager -l || true
+journalctl -b -u plasma-setup.service -u plasmalogin.service -u lumen-install-qa.service --no-pager -n 80 || true
+if test -f /root/lumen-session-post.log; then
+    echo QA_SESSION_POST_LOG_BEGIN
+    tail -n 100 /root/lumen-session-post.log
+    echo QA_SESSION_POST_LOG_END
+fi
+"""
+    ks = ks.replace(anchor, session_diagnostics + session_probe + anchor, 1)
+    # Revalidate both complete post bodies after the probe injection as well.
+    posts = re.findall(r"^%post[^\n]*\n(.*?)^%end[ \t]*$", ks, re.M | re.S)
+    assert len(posts) == 2
+    for body in posts:
+        subprocess.run(["bash", "-n"], input=body, text=True, check=True)
+    # Validate the nested first-boot script independently, not just the outer heredoc.
+    match = re.search(r"<<'QA_PROBE'\n(.*?)^QA_PROBE$", ks, re.M | re.S)
+    assert match
+    subprocess.run(["bash", "-n"], input=match.group(1), text=True, check=True)
+    print("QA_SESSION_ASSEMBLED_PROBE=pass", flush=True)
 
 installer = r"""#!/bin/bash
 set -Eeuo pipefail
@@ -621,6 +653,19 @@ try:
         if vm.p.poll() is None:
             vm.shot(phase + "-screen")
         if "LUMEN_INSTALLED_QA_BEGIN" not in report or "LUMEN_INSTALLED_QA_END" not in report:
+            # Preserve partial serial evidence and distinguish a missing collector
+            # from an interrupted probe; never promote either to PASS.
+            (out / (phase + "-partial-report.txt")).write_text(report)
+            if "LUMEN_INSTALLED_QA_BEGIN" not in report:
+                print("QA_EVIDENCE_FAILURE=collector-never-started-or-no-serial-output", flush=True)
+            else:
+                print("QA_EVIDENCE_FAILURE=collector-started-but-incomplete", flush=True)
+            if session_trial and vm.p.poll() is None:
+                # Wake the locked screen for a second diagnostic capture. No
+                # credential entry, no changes to the installed security policy.
+                vm.key("esc")
+                time.sleep(3)
+                vm.shot("installed-evidence-timeout-wake")
             raise RuntimeError(phase + ": installed-system evidence missing")
         report = report.split("LUMEN_INSTALLED_QA_BEGIN", 1)[1].split("LUMEN_INSTALLED_QA_END", 1)[0]
         (out / (phase + "-report.txt")).write_text(report)
