@@ -47,4 +47,5 @@ jobs:
           bash qa/prepare-managed-av-017.sh "$tmp/lumen-build"
           bash qa/prepare-installed-beta.sh "$tmp/lumen-build"
           python3 qa/test-beta-source.py "$tmp/lumen-build"
+          bash qa/prepare-installer-beta2.sh "$tmp/lumen-build"
           python3 "$tmp/lumen-build/tests/test_source.py"

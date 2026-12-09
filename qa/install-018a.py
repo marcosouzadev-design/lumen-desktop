@@ -3,6 +3,9 @@
 import json, os, pathlib, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, time
 
 upstream_trial = os.environ.get("LUMEN_QA_UPSTREAM_COMPOSEFS") == "1"
+baked_trial = os.environ.get("LUMEN_QA_BAKED_INSTALLER") == "1"
+assert not (upstream_trial and baked_trial)
+strict_trial = upstream_trial or baked_trial
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
@@ -270,6 +273,7 @@ ks = ks.replace("HASH_PLACEHOLDER", password_hash)
 if upstream_trial:
     # Explicit graphical default; still execute noninteractive backend QA.
     ks = ks.replace("firstboot --disable\n", "firstboot --disable\nxconfig --startxonboot\n", 1)
+if strict_trial:
     # Do not treat a later repaired boot as proof of the installer fix.
     ks = ks.replace("if (( rc != 0 )) && test ! -e /etc/lumen-qa/repair-attempted; then", "if false; then", 1)
     ks = ks.replace("check bootc status\n", """check python3 -c 'import pathlib; assert not any(len(x.split()) >= 2 and not x.lstrip().startswith("#") and x.split()[1] == "/" for x in pathlib.Path("/etc/fstab").read_text().splitlines())'
@@ -311,7 +315,17 @@ echo CHECK_LOCAL_PAYLOAD
 sourceks=/usr/share/anaconda/interactive-defaults.ks
 test -f "$sourceks"
 mapfile -t directives < <(grep -Ev '^[[:space:]]*(#|$)' "$sourceks")
-test "${#directives[@]}" -eq 1
+if test -f "$dir/BAKED.QA"; then
+    test "${#directives[@]}" -eq 2
+    test "${directives[1]}" = 'xconfig --startxonboot'
+    test -s /usr/share/lumen-installer/patched-modules.sha256
+    grep -Fx 'R3=48113531953' /usr/share/lumen-installer/qualification.txt
+    sha256sum -c /usr/share/lumen-installer/patched-modules.sha256
+    test ! -e "$dir/PATCH.JSON"
+    echo QA_BAKED_INSTALLER=verified
+else
+    test "${#directives[@]}" -eq 1
+fi
 payload=$(grep -E '^bootc ' "$sourceks")
 printf '%s\n' "$payload" | grep -F 'containers-storage:localhost/lumen-desktop:0.1'
 podman image exists localhost/lumen-desktop:0.1
@@ -319,6 +333,10 @@ echo LOCAL_PAYLOAD_PRESENT
 umask 077
 cp "$dir/QA.KS" /tmp/lumen-install-qa.ks
 printf '\n%s\n' "$payload" >> /tmp/lumen-install-qa.ks
+if test -f "$dir/BAKED.QA"; then
+    # Consume the product's graphical preference, not a QA-only override.
+    printf '%s\n' "${directives[1]}" >> /tmp/lumen-install-qa.ks
+fi
 # Validate the actual guest parser, not the host Fedora version.
 echo CHECK_INSTALLER_LOCALE
 # Diagnostic root console has no inherited graphical session locale.
@@ -424,6 +442,8 @@ if upstream_trial:
     here = pathlib.Path(__file__).resolve().parent
     qa_files += [("PATCH.PY", (here / "apply-anaconda-upstream-qa.py").read_text()),
                  ("PATCH.JSON", (here / "anaconda-composefs-upstream.json").read_text())]
+if baked_trial:
+    qa_files += [("BAKED.QA", "Verify build-integrated installer; no runtime patch\n")]
 for name, data in qa_files:
     tmp = out / name
     tmp.write_text(data)
@@ -602,8 +622,8 @@ try:
         baseline_ok = passed
         if passed:
             break
-        if upstream_trial:
-            raise RuntimeError("Patched installer first boot NOT APPROVED; no recovery attempted")
+        if strict_trial:
+            raise RuntimeError("Installer first boot NOT APPROVED; no recovery attempted")
         # Allow only the explicit repair sequence to shut the VM down.
         deadline = time.monotonic() + 240
         while vm.p.poll() is None and time.monotonic() < deadline:
