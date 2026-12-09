@@ -8,6 +8,8 @@ assert not (upstream_trial and baked_trial)
 strict_trial = upstream_trial or baked_trial
 session_trial = os.environ.get("LUMEN_QA_INSTALLED_SESSION") == "1"
 assert not session_trial or baked_trial
+profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
+assert not profile_trial or session_trial
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
@@ -288,6 +290,14 @@ if session_trial:
     session_probe = "echo \"=== Installed real user session and performance ===\"\nuid=$(id -u lumenqa)\necho \"QA_SESSION_UID=$uid\"\necho QA_BOOT_TIMING_INSTALLED\nsystemd-analyze time || true\nsystemd-analyze critical-chain graphical.target || true\necho QA_PRE_SESSION_MEMORY_DIAGNOSTIC\nfree -m\nloginctl list-sessions --no-pager\nsession_ok=0\nfor i in $(seq 1 30); do\n    while read -r session rest; do\n        if test \"$(loginctl show-session \"$session\" -p Name --value)\" = lumenqa &&\n           test \"$(loginctl show-session \"$session\" -p Type --value)\" = wayland &&\n           test \"$(loginctl show-session \"$session\" -p Active --value)\" = yes &&\n           test \"$(loginctl show-session \"$session\" -p Remote --value)\" = no &&\n           test \"$(loginctl show-session \"$session\" -p Seat --value)\" = seat0 &&\n           pgrep -u \"$uid\" -x plasmashell >/dev/null &&\n           pgrep -u \"$uid\" -x kwin_wayland >/dev/null; then\n            loginctl show-session \"$session\" -p Name -p Type -p Class -p Active -p Remote -p Seat\n            session_ok=1\n            break\n        fi\n    done < <(loginctl list-sessions --no-legend --no-pager)\n    test \"$session_ok\" -eq 0 || break\n    sleep 2\ndone\ncheck test \"$session_ok\" -eq 1\nif test \"$session_ok\" -eq 0; then\n    loginctl list-sessions --no-pager\n    journalctl -b -u plasmalogin.service --no-pager -n 100 || true\n    echo QA_SESSION_NOT_MEASURED\nfi\nif test \"$session_ok\" -eq 1; then\n    sleep 30\n    echo QA_PERFORMANCE_BEFORE_LAYOUT\n    systemd-analyze time\n    systemd-analyze critical-chain graphical.target\n    free -m\n    awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{printf \"QA_RAM_USED_ESTIMATE_KIB=%d\\n\",t-a}' /proc/meminfo\n    ps -eo comm,rss --sort=-rss | head -n 20\n    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR=\"/run/user/$uid\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=/run/user/$uid/bus\" python3 /etc/lumen-qa/session-test.py\n    sleep 30\n    echo QA_PERFORMANCE_AFTER_LAYOUT\n    free -m\n    awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{printf \"QA_RAM_USED_ESTIMATE_KIB=%d\\n\",t-a}' /proc/meminfo\n    ps -eo comm,rss --sort=-rss | head -n 20\n    check pgrep -u \"$uid\" -x plasmashell\n    check pgrep -u \"$uid\" -x kwin_wayland\n    check bash -c 'test \"$(systemctl --failed --no-legend --plain | wc -l)\" -eq 0'\nfi\n# This autologin is a QA fixture, not an authentication or OOBE pass.\necho QA_SESSION_AUTOMATED_LOGIN_ONLY\n"
     anchor = "ln -s ../lumen-install-qa.timer /etc/systemd/system/timers.target.wants/lumen-install-qa.timer\n"
     assert ks.count(anchor) == 1
+    if profile_trial:
+        profiler = pathlib.Path(__file__).with_name("profile-installed-idle.py").read_text()
+        compile(profiler, "profile-installed-idle.py", "exec")
+        post_fixture += "\ncat > /etc/lumen-qa/profile-idle.py <<'QA_IDLE_PY'\n" + profiler + "QA_IDLE_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/profile-idle.py\nrestorecon /etc/lumen-qa/profile-idle.py\n"
+        anchor = '    check pgrep -u "$uid" -x plasmashell\n'
+        assert session_probe.count(anchor) == 1
+        session_probe = session_probe.replace(anchor, "    check python3 /etc/lumen-qa/profile-idle.py\n" + anchor, 1)
     # Exercise exactly the same KConfig writes and reads in Live, on a temporary
     # file, BEFORE partitioning or installing. Do not touch Live login settings.
     start = post_fixture.index("command -v kwriteconfig6\n")
