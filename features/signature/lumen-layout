@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+test "$(id -u)" -ne 0 || exit 2
+kdialog --warningyesno 'Aplicar Lumen Signature experimental? Apenas um monitor é suportado. Os painéis atuais serão substituídos após criar os novos. Uma cópia das configurações será guardada.' || exit 0
+qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || true)
+if [[ -z $qdbus && -x /usr/lib64/qt6/bin/qdbus ]]; then qdbus=/usr/lib64/qt6/bin/qdbus; fi
+[[ -n $qdbus ]] || { kdialog --error 'QDBus Qt6 não encontrado'; exit 1; }
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/lumen"
+umask 077
+mkdir -p -- "$state"
+backup=$(mktemp -d "$state/layout-backup.XXXXXXXX")
+for name in plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
+    if [[ -f "$cfg/$name" ]]; then cp -a -- "$cfg/$name" "$backup/$name"; fi
+done
+if result=$("$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat /usr/share/lumen/layout.js)" 2>&1); then
+    kdialog --msgbox "Solicitação de layout enviada ao Plasma. Confira os painéis; cópia das configurações: $backup"
+else
+    kdialog --error "Não foi possível aplicar o layout: $result. Cópia: $backup"
+    exit 1
+fi

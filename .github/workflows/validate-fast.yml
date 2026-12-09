@@ -48,4 +48,7 @@ jobs:
           bash qa/prepare-installed-beta.sh "$tmp/lumen-build"
           python3 qa/test-beta-source.py "$tmp/lumen-build"
           bash qa/prepare-installer-beta2.sh "$tmp/lumen-build"
+          bash qa/prepare-signature.sh "$tmp/lumen-build"
+          node qa/test-signature-layout.js "$tmp/lumen-build/overlay/usr/share/lumen/layout.js"
+          python3 qa/test-signature-center.py "$tmp/lumen-build/overlay/usr/bin/lumen-center"
           python3 "$tmp/lumen-build/tests/test_source.py"

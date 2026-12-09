@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+# Native graphical tools and read-only status reports. No root elevation here.
+report() {
+    local title=$1; shift
+    local tmp rc=0
+    tmp=$(mktemp)
+    "$@" > "$tmp" 2>&1 || rc=$?
+    printf '\nCódigo de retorno: %s\n' "$rc" >> "$tmp"
+    kdialog --title "$title" --textbox "$tmp" 780 480 || true
+    rm -f -- "$tmp"
+}
+launch() {
+    if ! command -v "$1" >/dev/null; then kdialog --error "Recurso indisponível: $1"; exit 2; fi
+    exec "$@"
+}
+choice=$(kdialog --menu 'Lumen Center | Administração do sistema' \
+    settings 'Configurações: rede, data, usuários e impressoras' \
+    power 'Energia e bateria' files 'Gerenciador de arquivos' \
+    processes 'Processos, CPU e memória' disks 'Discos e partições' \
+    hardware 'Informações de hardware e drivers' logs 'Logs do sistema' \
+    services 'Serviços e unidades com falha (consulta)' \
+    updates 'Estado das atualizações atômicas (consulta)' \
+    security 'Diagnóstico de segurança' av 'Antivírus e assinaturas' \
+    vm 'Máquinas virtuais' apps 'Aplicativos Windows e jogos' \
+    backup 'Backup e restauração (informações)' layout 'Aplicar Lumen Signature' || true)
+case "$choice" in
+    settings) launch systemsettings;;
+    power) launch lumen-power;;
+    files) launch dolphin;;
+    processes) launch plasma-systemmonitor;;
+    disks)
+        if grep -qw rd.live.image /proc/cmdline; then
+            kdialog --error 'Gerenciamento de partições bloqueado no modo Live.'
+            exit 1
+        fi
+        kdialog --warningyesno 'O gerenciador de partições pode alterar discos. Confira o dispositivo e mantenha backup. Continuar?' || exit 0
+        launch partitionmanager;;
+    hardware) launch kinfocenter;;
+    logs) launch ksystemlog;;
+    services) report 'Serviços do sistema' systemctl list-units --type=service --all --no-pager;;
+    updates) report 'Estado do sistema atômico' bootc status;;
+    security) report 'Diagnóstico de segurança' lumen-diagnostics;;
+    av)
+        action=$(kdialog --menu 'Lumen Security | ClamAV' status 'Consultar bases e atualizações' update 'Solicitar atualização oficial' || true)
+        case "$action" in
+            status) report 'Estado do ClamAV' lumen-av status;;
+            update) if kdialog --yesno 'Solicitar download das assinaturas oficiais? Pode exigir autorização.'; then
+                if lumen-av update; then
+                    kdialog --msgbox 'Atualização solicitada. Consulte o estado para confirmar a conclusão.'
+                else
+                    kdialog --error 'Não foi possível solicitar a atualização.'
+                fi
+            fi;;
+        esac;;
+    vm) launch virt-manager;;
+    apps) launch lumen-apps;;
+    backup) kdialog --msgbox 'Restic está disponível no terminal. Backup gráfico ainda não implementado. Mantenha cópia externa e teste a restauração.';;
+    layout) launch lumen-layout;;
+    *) exit 0;;
+esac
