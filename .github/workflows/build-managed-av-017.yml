@@ -2,14 +2,6 @@ name: Lumen Desktop - 0.1.7 Managed antivirus build and qualification
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-managed-av-017.yml'
-      - 'features/av-017/**'
-      - 'qa/prepare-managed-av-017.sh'
-      - 'qa/boot-av-managed-017.py'
-      - 'qa/test-av-managed-017.py'
 
 permissions:
   contents: read
