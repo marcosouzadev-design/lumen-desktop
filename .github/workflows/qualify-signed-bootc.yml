@@ -22,7 +22,7 @@ jobs:
       - name: Gate installer script before downloading ISO
         run: |
           set -euo pipefail
-          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py qa/verify-signed-bootc.py qa/signed-bootc-registry.py
+          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py qa/verify-signed-bootc.py qa/signed-bootc-registry.py qa/test-signed-bootc-publisher.py
           python3 qa/test-anaconda-upstream-qa.py
           python3 - <<'PY'
           import ast, pathlib, subprocess
@@ -42,6 +42,27 @@ jobs:
           assert installer.rstrip().endswith("exit 0")
           print("INSTALL_SOURCE_GATE=pass")
           PY
+      - name: Preflight actual private TLS publisher before ISO download
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends skopeo docker-registry openssl curl netcat-openbsd
+          export LUMEN_QA_SIGNED_FIXTURE="$(mktemp -d)"
+          mkdir -p evidence/preflight
+          python3 qa/signed-bootc-registry.py "$LUMEN_QA_SIGNED_FIXTURE" evidence/preflight > evidence/preflight/publisher.log 2>&1 &
+          publisher=$!
+          trap 'kill "$publisher" 2>/dev/null || true; wait "$publisher" || true; rm -rf "$LUMEN_QA_SIGNED_FIXTURE"' EXIT
+          for i in $(seq 1 60); do
+            if ! kill -0 "$publisher"; then
+              cat evidence/preflight/publisher.log evidence/preflight/registry.log || true
+              exit 1
+            fi
+            test ! -f "$LUMEN_QA_SIGNED_FIXTURE/ready" || break
+            sleep 1
+          done
+          test -f "$LUMEN_QA_SIGNED_FIXTURE/ready"
+          python3 qa/test-signed-bootc-publisher.py "$LUMEN_QA_SIGNED_FIXTURE" | tee evidence/preflight/result.log
+          grep -Fx 'QA_SIGNED_PUBLISHER_PREFLIGHT=pass' evidence/preflight/result.log
       - uses: actions/download-artifact@v4
         with:
           name: Lumen-Beta6-ENGINEERING-x86_64
@@ -53,7 +74,7 @@ jobs:
       - name: Prepare isolated Secure Boot installation
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum skopeo docker-registry curl netcat-openbsd
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
           test -c /dev/kvm
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
@@ -71,7 +92,10 @@ jobs:
           publisher=$!
           trap 'kill "$publisher" 2>/dev/null || true; wait "$publisher" || true; rm -rf "$LUMEN_QA_SIGNED_FIXTURE"' EXIT
           for i in $(seq 1 60); do
-            kill -0 "$publisher"
+            if ! kill -0 "$publisher"; then
+              cat evidence/publisher.log evidence/registry.log || true
+              exit 1
+            fi
             test ! -f "$LUMEN_QA_SIGNED_FIXTURE/ready" || break
             sleep 1
           done
@@ -87,6 +111,7 @@ jobs:
           name: Lumen-RC1-signed-bootc-evidence
           path: |
             evidence/status.txt
+            evidence/preflight/*.log
             evidence/publisher.log
             evidence/registry.log
             evidence/qa-boot-media.txt

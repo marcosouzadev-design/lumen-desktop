@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Runner-only private registry and disposable signer. Never publish outside loopback."""
-import json, pathlib, secrets, signal, ssl, subprocess, sys, time, urllib.request, urllib.error
+import json, pathlib, secrets, signal, socket, ssl, subprocess, sys, time, urllib.request, urllib.error
 root, out = (pathlib.Path(p).resolve() for p in sys.argv[1:])
 assert root.is_dir() and not any(root.iterdir())
 root.chmod(0o700)
-host="127.0.0.1:5000"
 guest="10.0.2.100:5000"
 repo="lumen/updates"
 ca=root/"ca.crt"
@@ -21,6 +20,13 @@ pw.write_text(secrets.token_hex(32)+"\n")
 pw.chmod(0o600)
 run("skopeo","generate-sigstore-key","--output-prefix",root/"trusted","--passphrase-file",pw)
 (root/"trusted.private").chmod(0o600)
+# The installed Ubuntu registry service may already own port 5000.
+# Select an available runner port; the guest keeps its fixed virtual address.
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.bind(("127.0.0.1",0))
+    port=sock.getsockname()[1]
+assert 1024 <= port <= 65535
+host=f"127.0.0.1:{port}"
 regs=root/"registries.d"
 regs.mkdir()
 (regs/"qa.yaml").write_text(f"docker:\n  {host}:\n    use-sigstore-attachments: true\n")
@@ -43,11 +49,13 @@ with (out/"registry.log").open("w") as log:
     server=subprocess.Popen(["docker-registry","serve",str(config)],stdout=log,stderr=subprocess.STDOUT)
     try:
         for _ in range(45):
-            assert server.poll() is None
+            assert server.poll() is None, "Registry terminated before TLS readiness; see registry.log"
             if exists("/v2/"): break
             time.sleep(1)
         else: raise RuntimeError("TLS registry not ready")
+        (root/"port").write_text(str(port)+"\n")
         (root/"ready").touch()
+        print("QA_REGISTRY_READY="+host,flush=True)
         for phase in ("a","b"):
             for _ in range(7200):
                 assert server.poll() is None

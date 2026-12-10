@@ -339,6 +339,9 @@ if luks_trial:
 
 if signed_trial:
     fixture = pathlib.Path(os.environ["LUMEN_QA_SIGNED_FIXTURE"]).resolve(strict=True)
+    assert (fixture / "ready").is_file()
+    signed_host_port = int((fixture / "port").read_text())
+    assert 1024 <= signed_host_port <= 65535
     signed_probe = pathlib.Path(__file__).with_name("verify-signed-bootc.py").read_text()
     for name, token in (("ca.crt", "QA_CA_PEM"), ("trusted.pub", "QA_PUB_PEM")):
         pem = (fixture / name).read_text()
@@ -658,7 +661,7 @@ class VM:
         if signed_trial and not live:
             i = args.index("-nic")
             assert args[i+1] == "none"
-            args[i+1] = "user,model=virtio-net-pci,restrict=on,guestfwd=tcp:10.0.2.100:5000-cmd:nc 127.0.0.1 5000"
+            args[i+1] = f"user,model=virtio-net-pci,restrict=on,guestfwd=tcp:10.0.2.100:5000-cmd:nc 127.0.0.1 {signed_host_port}"
         (out / (phase + "-command.txt")).write_text(" ".join(args) + "\n")
         self.p = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)
         self.s = socket.socket(socket.AF_UNIX)
