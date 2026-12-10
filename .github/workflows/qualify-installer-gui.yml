@@ -1,0 +1,56 @@
+name: Lumen Desktop - RC1 graphical installer launch qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-installer-gui.yml'
+      - 'qa/boot-installer-gui.py'
+      - 'qa/check-installer-gui-live.sh'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc1-installer-gui
+  cancel-in-progress: false
+jobs:
+  live-secure-gui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate test harness
+        run: |
+          python3 -m py_compile qa/boot-installer-gui.py
+          bash -n qa/check-installer-gui-live.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Beta6-ENGINEERING-x86_64
+          run-id: 48576463144
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify original qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated virtual machine
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+      - name: Exercise real Live launcher cancellation and authorized WebUI opening
+        run: python3 qa/boot-installer-gui.py secure iso/Lumen-Beta6-ENGINEERING-x86_64.iso evidence
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC1-installer-gui-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7

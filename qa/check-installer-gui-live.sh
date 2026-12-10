@@ -1,0 +1,86 @@
+#!/bin/bash
+# Run only as the regular live user in the disposable Secure Boot VM.
+set -Eeuo pipefail
+dir=$(cd -- "$(dirname -- "$0")" && pwd)
+report="$dir/REPORT.TXT"
+exec >"$report" 2>&1
+trap 'rc=$?; echo "GUI_QA_ERROR=$rc line=$LINENO"; sync; exit "$rc"' ERR
+test "$(id -un)" = liveuser
+test "$XDG_SESSION_TYPE" = wayland
+grep -qw rd.live.image /proc/cmdline
+! grep -Eq 'systemd[.]debug[-_]shell' /proc/cmdline
+test "$(getenforce)" = Enforcing
+test "$(systemctl is-active firewalld)" = active
+mokutil --sb-state | grep -Fx 'SecureBoot enabled'
+test -x /usr/bin/lumen-install
+bash -n /usr/bin/lumen-install
+grep -F 'kdialog --warningyesno' /usr/bin/lumen-install
+grep -F -- '--webui' /usr/bin/lumen-install
+test "$(lsblk -dn -o SERIAL /dev/vda | xargs)" = LUMENGUIQA
+sha256sum -c /usr/share/lumen-installer/patched-modules.sha256
+echo GUI_QA_BASELINE=pass
+sync
+warning_running() {
+    ps -u "$(id -u)" -o args= | grep -E '(^|/)(kdialog)( |$).*--warningyesno' >/dev/null
+}
+anaconda_running() {
+    python3 - <<'PY'
+import pathlib, sys
+for p in pathlib.Path("/proc").glob("[0-9]*"):
+    try:
+        if p.stat().st_uid != 0: continue
+        args=(p/"cmdline").read_bytes().decode(errors="replace").split("\0")
+        if "--webui" in args and any(pathlib.Path(x).name=="anaconda" for x in args[:3]) and pathlib.Path(args[0]).name!="sudo":
+            print("GUI_ANACONDA_PROCESS",p.name,args[:8],flush=True)
+            sys.exit(0)
+    except (OSError, IndexError): pass
+sys.exit(1)
+PY
+}
+wait_warning() {
+    for i in $(seq 1 60); do
+        if warning_running; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+! anaconda_running
+/usr/bin/lumen-install &
+first=$!
+wait_warning
+echo GUI_WARNING_FIRST=observed
+sync
+# Host supplies Escape on the real warning dialog.
+for i in $(seq 1 50); do
+    kill -0 "$first" 2>/dev/null || break
+    sleep 1
+done
+! kill -0 "$first" 2>/dev/null
+wait "$first" || true
+sleep 5
+! anaconda_running
+! warning_running
+echo GUI_CANCEL=pass
+sync
+/usr/bin/lumen-install &
+second=$!
+wait_warning
+echo GUI_WARNING_SECOND=observed
+sync
+# Host supplies acceptance via keyboard; no installation confirmation is sent.
+for i in $(seq 1 150); do
+    if anaconda_running; then
+        echo GUI_AUTHORIZED_LAUNCH=pass
+        ss -ltn || true
+        sleep 8
+        anaconda_running
+        echo GUI_WEBUI_PROCESS=pass
+        echo GUI_QA_END
+        sync
+        exit 0
+    fi
+    kill -0 "$second" 2>/dev/null || { echo GUI_LAUNCH_EXITED; exit 1; }
+    sleep 1
+done
+echo GUI_WEBUI_TIMEOUT
+exit 1
