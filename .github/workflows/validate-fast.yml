@@ -56,4 +56,6 @@ jobs:
           python3 qa/test-compat-beta3.py "$tmp/lumen-build/overlay/usr/bin/lumen-apps"
           bash qa/prepare-onboarding.sh "$tmp/lumen-build"
           python3 qa/test-onboarding.py "$tmp/lumen-build"
+          bash qa/prepare-maintenance.sh "$tmp/lumen-build"
+          python3 qa/test-maintenance-product.py "$tmp/lumen-build"
           python3 "$tmp/lumen-build/tests/test_source.py"

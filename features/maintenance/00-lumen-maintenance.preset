@@ -1,0 +1,3 @@
+# Keep the vendor maintenance service available, but schedule it via the timer.
+disable fedora-atomic-desktop-mandb-update.service
+enable lumen-deferred-mandb.timer

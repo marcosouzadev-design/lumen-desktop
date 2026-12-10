@@ -74,19 +74,24 @@ def monotonic_us(unit, interface, prop, run=subprocess.check_output):
     print(f"QA_MANDB_TIMESTAMP {unit} {prop} {value}", flush=True)
     return value
 
-def verify():
+def verify(product=False):
     root = pathlib.Path("/")
     assert os.geteuid() == 0
     assert (root / "etc/lumen-qa/session-fixture-ready").is_file()
     assert "rd.live.image" not in pathlib.Path("/proc/cmdline").read_text().split()
-    assert vendor(root) == (root / "etc/lumen-qa/mandb-vendor.sha256").read_text().strip()
+    timer = "lumen-deferred-mandb.timer" if product else TIMER
+    proof = "usr/share/lumen/maintenance/mandb-vendor.sha256" if product else "etc/lumen-qa/mandb-vendor.sha256"
+    assert vendor(root) == (root / proof).read_text().strip()
+    if product:
+        assert not (root / "etc/systemd/system" / TIMER).exists()
+        assert not (root / "etc/lumen-qa/mandb-vendor.sha256").exists()
     def show(unit, prop):
         return subprocess.check_output(["systemctl", "show", unit, "-p", prop, "--value"], text=True).strip()
-    assert subprocess.check_output(["systemctl", "is-enabled", TIMER], text=True).strip() == "enabled"
+    assert subprocess.check_output(["systemctl", "is-enabled", timer], text=True).strip() == "enabled"
     assert subprocess.run(["systemctl", "is-enabled", SERVICE], capture_output=True, text=True).stdout.strip() == "disabled"
     assert "multi-user.target" not in show(SERVICE, "Before").split()
     assert "graphical.target" not in show(SERVICE, "Before").split()
-    trigger = monotonic_us(TIMER, "Timer", "LastTriggerUSecMonotonic")
+    trigger = monotonic_us(timer, "Timer", "LastTriggerUSecMonotonic")
     assert show(SERVICE, "Result") == "success"
     assert show(SERVICE, "ActiveState") == "active" and show(SERVICE, "SubState") == "exited"
     assert show(SERVICE, "ExecMainStatus") == "0"
@@ -96,7 +101,7 @@ def verify():
     print(f"QA_MANDB_GRAPHICAL_US={graphical}", flush=True)
     print(f"QA_MANDB_START_US={start}", flush=True)
     subprocess.run(["whatis", "man"], check=True, timeout=20)
-    print("QA_MANDB_DEFER_RUNTIME=pass", flush=True)
+    print("LUMEN_MANDB_PRODUCT_RUNTIME=pass" if product else "QA_MANDB_DEFER_RUNTIME=pass", flush=True)
 
 if __name__ == "__main__":
     assert os.geteuid() == 0
@@ -110,5 +115,7 @@ if __name__ == "__main__":
                         "/etc/lumen-qa/mandb-vendor.sha256"], check=True)
     elif sys.argv[1] == "verify":
         verify()
+    elif sys.argv[1] == "verify-product":
+        verify(product=True)
     else:
         raise SystemExit("Unknown QA operation")
