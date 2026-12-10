@@ -22,6 +22,10 @@ av_online = os.environ.get("LUMEN_QA_AV_ONLINE") == "1"
 assert not av_online or (baked_trial and not session_trial and not luks_trial and not mandb_trial and not mandb_product)
 optional_av = os.environ.get("LUMEN_QA_OPTIONAL_AV") == "1"
 assert not optional_av or (baked_trial and not av_online)
+late_unlock = os.environ.get("LUMEN_QA_LUKS2_LATE_UNLOCK") == "1"
+assert not late_unlock or luks_repeat
+rollback_trial = os.environ.get("LUMEN_QA_LOCAL_ROLLBACK") == "1"
+assert not rollback_trial or (optional_av and baked_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
 iso, output = sys.argv[1:]
@@ -324,6 +328,15 @@ if luks_trial:
     ks = ks.replace(anchor, crypto_checks + anchor, 1)
 
 
+if rollback_trial:
+    rollback_probe = pathlib.Path(__file__).with_name("verify-local-rollback.py").read_text()
+    compile(rollback_probe, "verify-local-rollback.py", "exec")
+    anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
+    assert ks.count(anchor) == 1
+    ks = ks.replace(anchor, "if test \"$rc\" -eq 0; then\ncheck python3 - <<'QA_ROLLBACK_PY'\n" + rollback_probe + "QA_ROLLBACK_PY\nfi\n" + anchor, 1)
+    end = "echo LUMEN_INSTALLED_QA_END\nsync\n"
+    assert ks.count(end) == 1
+    ks = ks.replace(end, end + 'if test "$rc" -eq 0; then\n    sleep 20\n    systemctl poweroff\n    exit 0\nfi\n', 1)
 if av_online:
     av_probe = pathlib.Path(__file__).with_name("verify-installed-av-online.py").read_text()
     compile(av_probe, "verify-installed-av-online.py", "exec")
@@ -748,21 +761,23 @@ try:
     baseline_ok = False
     boot_ids = []
     crypto_ids = []
-    phases = ("installed", "installed-second") if (luks_repeat or av_online) else ("installed", "installed-repair")
+    phases = ("installed", "installed-second", "installed-rollback") if rollback_trial else (("installed", "installed-second") if (luks_repeat or av_online) else ("installed", "installed-repair"))
     for phase in phases:
         vm = VM(phase, False)
         if luks_trial:
             assert phase in ("installed", "installed-second")
             # A single keyboard attempt in an isolated VM. Capture the pre-unlock
             # screen; do not send a credential to any real disk or remote host.
-            time.sleep(45)
+            delay = 90 if late_unlock and phase == "installed-second" else 45
+            print(f"QA_LUKS_UNLOCK_DELAY_SECONDS={delay}", flush=True)
+            time.sleep(delay)
             if vm.p.poll() is not None or "LUMEN_INSTALLED_QA_BEGIN" in vm.read_serial():
                 raise RuntimeError("Unexpected encrypted boot state before unlock")
             vm.shot(phase + "-before-unlock")
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
-        deadline = time.monotonic() + (1100 if av_online else 600)
+        deadline = time.monotonic() + (2100 if rollback_trial else (1100 if av_online else 600))
         report = ""
         while time.monotonic() < deadline:
             report = vm.read_serial()
@@ -797,6 +812,24 @@ try:
             raise RuntimeError("Original baseline and recovery trial NOT APPROVED")
         baseline_ok = passed
         if passed:
+            if rollback_trial:
+                ids = re.findall(r"^QA_ROLLBACK_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
+                digests = re.findall(r"^QA_ROLLBACK_BOOT_DIGEST=(sha256:[0-9a-f]{64})$", report, re.M)
+                assert len(ids) == len(digests) == 1
+                boot_ids.extend(ids)
+                crypto_ids.extend(digests)
+                expected = {"installed":"staged", "installed-second":"rollback-queued", "installed-rollback":"restored"}[phase]
+                assert "QA_LOCAL_ROLLBACK=" + expected in report.splitlines()
+                assert "LUMEN_OPTIONAL_AV_RUNTIME=pass" in report.splitlines()
+                vm.p.wait(timeout=120)
+                assert vm.p.returncode == 0
+                vm.close()
+                vm = None
+                if phase != "installed-rollback":
+                    continue
+                assert len(set(boot_ids)) == 3
+                assert crypto_ids[0] != crypto_ids[1] and crypto_ids[0] == crypto_ids[2]
+                print("QA_LOCAL_ROLLBACK_THREE_BOOTS=pass", flush=True)
             if luks_repeat:
                 ids = re.findall(r"^QA_PERSIST_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
                 disks = re.findall(r"^QA_LUKS_CONTAINER_UUID=([0-9a-f-]{36})$", report, re.M)
@@ -849,7 +882,11 @@ try:
         raise RuntimeError("Baseline not approved")
     if luks_repeat:
         assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
-        (out / "status.txt").write_text("PASS: Beta5 encrypted root, persistence, maintenance and two orderly cold boots; interactive GUI and online QA not approved\n")
+        (out / "status.txt").write_text("PASS: encrypted root, persistence, maintenance and two orderly cold boots; interactive GUI and online QA not approved\n")
+    elif rollback_trial:
+        assert len(set(boot_ids)) == 3 and len(crypto_ids) == 3
+        assert crypto_ids[0] != crypto_ids[1] and crypto_ids[0] == crypto_ids[2]
+        (out / "status.txt").write_text("PASS: local atomic deployment and rollback; signed remote updates NOT approved\n")
     elif av_online:
         assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
         (out / "status.txt").write_text("PASS: installed managed ClamAV update and offline signature persistence; interactive authorization not approved\n")

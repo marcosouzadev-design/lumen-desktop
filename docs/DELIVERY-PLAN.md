@@ -41,3 +41,7 @@ Este documento estabelece estratégia, não comprova implementação das funcion
 ## Revisão de escopo aprovada — Beta6
 
 Antivírus complementar passa a ser opcional e não bloqueia o lançamento da ISO base. Preservar firewall, SELinux, Secure Boot, LUKS2, raiz imutável, sandbox e atualização assinada/rollback como requisitos nativos. A central informa ausência de scanner, sem falso resultado de arquivo limpo, e a associação EXE/MSI mantém fail-closed. Módulo ClamAV e compatibilidade comercial têm homologação própria após instalação. Não prometer instalação de RPM em raiz imutável ou alterar política de segurança para viabilizar scanner. O guia inicial informa a pendência; nenhuma opção comercial é certificada.
+
+## Convergência RC1 — 10/12/2026
+
+Agrupar as próximas mudanças efetivas em uma RC1 integrada; não produzir novas Betas por alterações de QA. Reutilizar Beta6 verificada para testes independentes de LUKS2, rollback local e diagnóstico GUI. Portões de lançamento: instalação gráfica real com confirmação do disco e LUKS2, login por senha, atualização remota com assinatura confiável e rejeição de imagem não autorizada, rollback com preservação de dados, regressão de firmware e segurança, desktop/admin, compatibilidade Windows real, desempenho e hardware físico. Medições e provas por commit e ISO, não inferir resultado de testes unitários. Antivírus opcional não é portão da ISO base. Não publicar stable sem evidência dos portões acordados; defeitos identificados devem convergir em RC1/RC2 conforme necessidade técnica.
