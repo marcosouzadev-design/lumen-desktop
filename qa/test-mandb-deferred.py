@@ -49,4 +49,27 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("Unexpected vendor unit accepted")
     assert (root/"etc/systemd/system/multi-user.target.wants"/m.SERVICE).is_symlink()
     assert not (root/"etc/systemd/system"/m.TIMER).exists()
-print("QA_MANDB_DEFER_SOURCE=pass (2 scenarios)")
+def mock_bus(raw):
+    calls=[]
+    def run(args, *, text):
+        calls.append(args)
+        assert text is True and args[:2]==["busctl","--system"]
+        if args[2]=="call":
+            assert args[-3:]==["GetUnit","s",m.TIMER]
+            return 'o "/org/freedesktop/systemd1/unit/lumen_2etimer"\n'
+        assert args[2]=="get-property" and args[-2:]==["org.freedesktop.systemd1.Timer","LastTriggerUSecMonotonic"]
+        return raw
+    return run,calls
+run,calls=mock_bus("t 61234567\n")
+assert m.monotonic_us(m.TIMER,"Timer","LastTriggerUSecMonotonic",run)==61234567
+assert len(calls)==2
+for bad in ("t 0\n","s 61s\n","t 1min 1s\n"):
+    run,_=mock_bus(bad)
+    try:
+        m.monotonic_us(m.TIMER,"Timer","LastTriggerUSecMonotonic",run)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Malformed or zero timestamp accepted")
+print("QA_MANDB_DEFER_SOURCE=pass (6 scenarios)")
+

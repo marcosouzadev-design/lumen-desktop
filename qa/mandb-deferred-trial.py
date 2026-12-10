@@ -5,6 +5,7 @@ import hashlib
 import os
 import pathlib
 import subprocess
+import shlex
 import sys
 
 SERVICE = "fedora-atomic-desktop-mandb-update.service"
@@ -58,6 +59,21 @@ def configure(root):
     (qa / "mandb-vendor.sha256").write_text(digest + "\n")
     print("QA_MANDB_DEFER_CONFIG=pass", flush=True)
 
+def monotonic_us(unit, interface, prop, run=subprocess.check_output):
+    """Read D-Bus uint64 directly; systemctl show formats time values."""
+    bus = "org.freedesktop.systemd1"
+    reply = shlex.split(run(["busctl", "--system", "call", bus,
+                            "/org/freedesktop/systemd1", bus + ".Manager",
+                            "GetUnit", "s", unit], text=True))
+    assert len(reply) == 2 and reply[0] == "o" and reply[1].startswith("/org/freedesktop/systemd1/unit/"), reply
+    raw = shlex.split(run(["busctl", "--system", "get-property", bus,
+                          reply[1], bus + "." + interface, prop], text=True))
+    assert len(raw) == 2 and raw[0] == "t" and raw[1].isascii() and raw[1].isdigit(), (unit, prop, raw)
+    value = int(raw[1])
+    assert 0 < value < 2**64, (unit, prop, value)
+    print(f"QA_MANDB_TIMESTAMP {unit} {prop} {value}", flush=True)
+    return value
+
 def verify():
     root = pathlib.Path("/")
     assert os.geteuid() == 0
@@ -70,14 +86,13 @@ def verify():
     assert subprocess.run(["systemctl", "is-enabled", SERVICE], capture_output=True, text=True).stdout.strip() == "disabled"
     assert "multi-user.target" not in show(SERVICE, "Before").split()
     assert "graphical.target" not in show(SERVICE, "Before").split()
-    assert show(TIMER, "LastTriggerUSecMonotonic").isdigit()
-    assert int(show(TIMER, "LastTriggerUSecMonotonic")) > 0
+    trigger = monotonic_us(TIMER, "Timer", "LastTriggerUSecMonotonic")
     assert show(SERVICE, "Result") == "success"
     assert show(SERVICE, "ActiveState") == "active" and show(SERVICE, "SubState") == "exited"
     assert show(SERVICE, "ExecMainStatus") == "0"
-    graphical = int(show("graphical.target", "ActiveEnterTimestampMonotonic"))
-    start = int(show(SERVICE, "ExecMainStartTimestampMonotonic"))
-    assert 0 < graphical < start, (graphical, start)
+    graphical = monotonic_us("graphical.target", "Unit", "ActiveEnterTimestampMonotonic")
+    start = monotonic_us(SERVICE, "Service", "ExecMainStartTimestampMonotonic")
+    assert 0 < graphical < trigger <= start, (graphical, trigger, start)
     print(f"QA_MANDB_GRAPHICAL_US={graphical}", flush=True)
     print(f"QA_MANDB_START_US={start}", flush=True)
     subprocess.run(["whatis", "man"], check=True, timeout=20)
