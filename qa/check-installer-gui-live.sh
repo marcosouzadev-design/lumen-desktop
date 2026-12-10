@@ -8,7 +8,7 @@ trap 'rc=$?; echo "GUI_QA_ERROR=$rc line=$LINENO"; sync; exit "$rc"' ERR
 test "$(id -un)" = liveuser
 test "$XDG_SESSION_TYPE" = wayland
 grep -qw rd.live.image /proc/cmdline
-! grep -Eq 'systemd[.]debug[-_]shell' /proc/cmdline
+if grep -Eq 'systemd[.]debug[-_]shell' /proc/cmdline; then echo GUI_DEBUG_SHELL_REFUSED; exit 1; fi
 test "$(getenforce)" = Enforcing
 test "$(systemctl is-active firewalld)" = active
 mokutil --sb-state | grep -Fx 'SecureBoot enabled'
@@ -44,7 +44,7 @@ wait_warning() {
     done
     return 1
 }
-! anaconda_running
+if anaconda_running; then echo GUI_UNEXPECTED_ANACONDA; exit 1; fi
 /usr/bin/lumen-install &
 first=$!
 wait_warning
@@ -55,11 +55,11 @@ for i in $(seq 1 50); do
     kill -0 "$first" 2>/dev/null || break
     sleep 1
 done
-! kill -0 "$first" 2>/dev/null
+if kill -0 "$first" 2>/dev/null; then echo GUI_CANCEL_TIMEOUT; exit 1; fi
 wait "$first" || true
 sleep 5
-! anaconda_running
-! warning_running
+if anaconda_running; then echo GUI_UNEXPECTED_ANACONDA; exit 1; fi
+if warning_running; then echo GUI_WARNING_STILL_OPEN; exit 1; fi
 echo GUI_CANCEL=pass
 sync
 /usr/bin/lumen-install &
