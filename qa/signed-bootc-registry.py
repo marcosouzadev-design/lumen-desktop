@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Runner-only private registry and disposable signer. Never publish outside loopback."""
+import json, pathlib, secrets, signal, ssl, subprocess, sys, time, urllib.request, urllib.error
+root, out = (pathlib.Path(p).resolve() for p in sys.argv[1:])
+assert root.is_dir() and not any(root.iterdir())
+root.chmod(0o700)
+host="127.0.0.1:5000"
+guest="10.0.2.100:5000"
+repo="lumen/updates"
+ca=root/"ca.crt"
+def run(*args, timeout=120):
+    subprocess.run([str(x) for x in args], check=True, timeout=timeout)
+def stop(*_):
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, stop)
+run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-keyout",root/"tls.key","-out",ca,
+    "-subj","/CN=Lumen disposable VM QA","-addext","subjectAltName=IP:127.0.0.1,IP:10.0.2.100","-addext","basicConstraints=critical,CA:TRUE")
+(root/"tls.key").chmod(0o600)
+pw=root/"trusted.pass"
+pw.write_text(secrets.token_hex(32)+"\n")
+pw.chmod(0o600)
+run("skopeo","generate-sigstore-key","--output-prefix",root/"trusted","--passphrase-file",pw)
+(root/"trusted.private").chmod(0o600)
+regs=root/"registries.d"
+regs.mkdir()
+(regs/"qa.yaml").write_text(f"docker:\n  {host}:\n    use-sigstore-attachments: true\n")
+policy=root/"publisher.json"
+policy.write_text(json.dumps({"default":[{"type":"reject"}],"transports":{"docker":{host+"/"+repo:[{"type":"insecureAcceptAnything"}]}}}))
+config=root/"registry.yml"
+config.write_text(f"version: 0.1\nlog:\n  level: info\nstorage:\n  filesystem:\n    rootdirectory: {root}/storage\nhttp:\n  addr: {host}\n  relativeurls: true\n  tls:\n    certificate: {ca}\n    key: {root/'tls.key'}\n")
+context=ssl.create_default_context(cafile=str(ca))
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
+def exists(path):
+    try:
+        with opener.open("https://"+host+path, timeout=5) as response:
+            return response.status==200
+    except urllib.error.HTTPError as e:
+        if e.code==404: return False
+        raise
+    except urllib.error.URLError:
+        return False
+with (out/"registry.log").open("w") as log:
+    server=subprocess.Popen(["docker-registry","serve",str(config)],stdout=log,stderr=subprocess.STDOUT)
+    try:
+        for _ in range(45):
+            assert server.poll() is None
+            if exists("/v2/"): break
+            time.sleep(1)
+        else: raise RuntimeError("TLS registry not ready")
+        (root/"ready").touch()
+        for phase in ("a","b"):
+            for _ in range(7200):
+                assert server.poll() is None
+                if exists("/v2/"+repo+"/manifests/request-"+phase): break
+                time.sleep(1)
+            else: raise RuntimeError("No QA publication request: "+phase)
+            run("skopeo","--policy",policy,"--registries.d",regs,"copy","--preserve-digests",
+                "--src-tls-verify=true","--dest-tls-verify=true","--src-cert-dir",root,"--dest-cert-dir",root,
+                "--src-no-creds","--dest-no-creds","--sign-by-sigstore-private-key",root/"trusted.private",
+                "--sign-passphrase-file",pw,"--sign-identity",guest+"/"+repo+":stable",
+                "docker://"+host+"/"+repo+":request-"+phase,"docker://"+host+"/"+repo+":stable",timeout=900)
+            (root/("published-"+phase)).touch()
+            print("QA_HOST_SIGNED="+phase,flush=True)
+        while server.poll() is None:
+            time.sleep(1)
+        raise RuntimeError("Registry terminated early")
+    finally:
+        server.terminate()
+        try: server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()

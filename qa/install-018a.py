@@ -26,7 +26,9 @@ late_unlock = os.environ.get("LUMEN_QA_LUKS2_LATE_UNLOCK") == "1"
 assert not late_unlock or luks_repeat
 graphical_timer_trial = os.environ.get("LUMEN_QA_GRAPHICAL_TIMER_TRIAL") == "1"
 assert not graphical_timer_trial or (luks_repeat and late_unlock and optional_av)
+signed_trial = os.environ.get("LUMEN_QA_SIGNED_BOOTC") == "1"
 rollback_trial = os.environ.get("LUMEN_QA_LOCAL_ROLLBACK") == "1"
+assert not signed_trial or (optional_av and baked_trial and not rollback_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
 assert not rollback_trial or (optional_av and baked_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
@@ -335,6 +337,24 @@ if luks_trial:
     ks = ks.replace(anchor, crypto_checks + anchor, 1)
 
 
+if signed_trial:
+    fixture = pathlib.Path(os.environ["LUMEN_QA_SIGNED_FIXTURE"]).resolve(strict=True)
+    signed_probe = pathlib.Path(__file__).with_name("verify-signed-bootc.py").read_text()
+    for name, token in (("ca.crt", "QA_CA_PEM"), ("trusted.pub", "QA_PUB_PEM")):
+        pem = (fixture / name).read_text()
+        assert pem.startswith("-----BEGIN ") and pem.rstrip().endswith("-----")
+        assert signed_probe.count(token) == 1
+        signed_probe = signed_probe.replace(token, repr(pem))
+    compile(signed_probe, "verify-signed-bootc.py", "exec")
+    anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
+    assert ks.count(anchor) == 1
+    ks = ks.replace(anchor, "if test \"$rc\" -eq 0; then\ncheck python3 - <<'QA_SIGNED_PY'\n" + signed_probe + "QA_SIGNED_PY\nfi\n" + anchor, 1)
+    end = "echo LUMEN_INSTALLED_QA_END\nsync\n"
+    assert ks.count(end) == 1
+    ks = ks.replace(end, end + 'if test "$rc" -eq 0; then\n    sleep 20\n    systemctl poweroff\n    exit 0\nfi\n', 1)
+    match = re.search(r"<<'QA_PROBE'\n(.*?)^QA_PROBE$", ks, re.M | re.S)
+    assert match
+    subprocess.run(["bash", "-n"], input=match.group(1), text=True, check=True)
 if rollback_trial:
     rollback_probe = pathlib.Path(__file__).with_name("verify-local-rollback.py").read_text()
     compile(rollback_probe, "verify-local-rollback.py", "exec")
@@ -635,6 +655,10 @@ class VM:
             i = args.index("-nic")
             assert args[i+1] == "none"
             args[i+1] = "user,model=virtio-net-pci"
+        if signed_trial and not live:
+            i = args.index("-nic")
+            assert args[i+1] == "none"
+            args[i+1] = "user,model=virtio-net-pci,restrict=on,guestfwd=tcp:10.0.2.100:5000-cmd:nc 127.0.0.1 5000"
         (out / (phase + "-command.txt")).write_text(" ".join(args) + "\n")
         self.p = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)
         self.s = socket.socket(socket.AF_UNIX)
@@ -769,6 +793,8 @@ try:
     boot_ids = []
     crypto_ids = []
     phases = ("installed", "installed-second", "installed-rollback") if rollback_trial else (("installed", "installed-second") if (luks_repeat or av_online) else ("installed", "installed-repair"))
+    if signed_trial:
+        phases = ("installed", "installed-second", "installed-updated", "installed-rollback")
     for phase in phases:
         vm = VM(phase, False)
         if luks_trial:
@@ -784,7 +810,7 @@ try:
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
-        deadline = time.monotonic() + (2100 if rollback_trial else (1100 if av_online else 600))
+        deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (1100 if av_online else 600)))
         report = ""
         while time.monotonic() < deadline:
             report = vm.read_serial()
@@ -819,6 +845,25 @@ try:
             raise RuntimeError("Original baseline and recovery trial NOT APPROVED")
         baseline_ok = passed
         if passed:
+            if signed_trial:
+                ids = re.findall(r"^QA_SIGNED_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
+                digests = re.findall(r"^QA_SIGNED_BOOT_DIGEST=(sha256:[0-9a-f]{64})$", report, re.M)
+                assert len(ids) == len(digests) == 1
+                boot_ids.extend(ids)
+                crypto_ids.extend(digests)
+                expected = {"installed":"switch-staged", "installed-second":"upgrade-staged",
+                            "installed-updated":"rollback-queued", "installed-rollback":"restored"}[phase]
+                assert "QA_SIGNED_BOOTC=" + expected in report.splitlines()
+                assert "LUMEN_OPTIONAL_AV_RUNTIME=pass" in report.splitlines()
+                vm.p.wait(timeout=120)
+                assert vm.p.returncode == 0
+                vm.close()
+                vm = None
+                if phase != "installed-rollback":
+                    continue
+                assert len(set(boot_ids)) == 4 and len(set(crypto_ids)) == 3
+                assert crypto_ids[1] == crypto_ids[3]
+                print("QA_SIGNED_BOOTC_FOUR_BOOTS=pass", flush=True)
             if rollback_trial:
                 ids = re.findall(r"^QA_ROLLBACK_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
                 digests = re.findall(r"^QA_ROLLBACK_BOOT_DIGEST=(sha256:[0-9a-f]{64})$", report, re.M)
@@ -892,6 +937,10 @@ try:
     if luks_repeat:
         assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
         (out / "status.txt").write_text("PASS: encrypted root, persistence, maintenance and two orderly cold boots; interactive GUI and online QA not approved\n")
+    elif signed_trial:
+        assert len(set(boot_ids)) == 4 and len(crypto_ids) == 4
+        assert len(set(crypto_ids)) == 3 and crypto_ids[1] == crypto_ids[3]
+        (out / "status.txt").write_text("PASS: signed bootc switch, unsigned upgrade rejection, signed upgrade and rollback across four cold boots; QA registry only\n")
     elif rollback_trial:
         assert len(set(boot_ids)) == 3 and len(crypto_ids) == 3
         assert crypto_ids[0] != crypto_ids[1] and crypto_ids[0] == crypto_ids[2]
