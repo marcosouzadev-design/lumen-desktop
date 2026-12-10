@@ -29,13 +29,11 @@ args += ['-drive',f'if=none,id=target,format=qcow2,file={target}', '-device','vi
 media = out/'media'
 media.mkdir(exist_ok=True)
 (media/'qa.sh').write_bytes(pathlib.Path(__file__).with_name('check-installer-gui-live.sh').read_bytes())
-(media/'patch.py').write_bytes(pathlib.Path(__file__).with_name('patch-live-installer-r4.py').read_bytes())
 disk = out/'qa-media.img'
 with disk.open('wb') as fd:
     fd.truncate(32*1024*1024)
 subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
-subprocess.run(['mcopy','-i',str(disk),str(media/'patch.py'),'::PATCH.PY'],check=True)
 log = (out/'qemu.log').open('w')
 p = subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT)
 s = socket.socket(socket.AF_UNIX)
@@ -74,7 +72,7 @@ try:
     f=s.makefile('rwb')
     f.readline()
     rpc('qmp_capabilities')
-    # Boot the original signed ISO: no GRUB changes, debug shell or kickstart injection.
+    # Boot the derived engineering ISO: original signed kernel, unchanged GRUB; no debug shell.
     for delay,name in [(5,'01-firmware'),(25,'02-boot'),(90,'03-live-desktop')]:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during boot')

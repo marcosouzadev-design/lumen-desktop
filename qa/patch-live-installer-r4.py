@@ -34,25 +34,44 @@ def validate_ks(path):
     lines=[x.strip() for x in path.read_text().splitlines() if x.strip() and not x.lstrip().startswith("#")]
     assert len(lines)==2 and lines[0].startswith("bootc ") and "containers-storage:localhost/lumen-desktop:0.1" in lines[0] and lines[1]=="xconfig --startxonboot", lines
 
-def apply():
+def apply(root):
+    # Host-side only: an extracted disposable Live tree, never host /.
     assert os.geteuid()==0
-    assert "rd.live.image" in pathlib.Path("/proc/cmdline").read_text().split()
-    assert not pathlib.Path("/run/ostree-booted").exists() or "rd.live.image" in pathlib.Path("/proc/cmdline").read_text().split()
-    assert subprocess.check_output(["getenforce"],text=True).strip()=="Enforcing"
-    assert pathlib.Path("/usr/libexec/anaconda/webui-desktop").is_file()
-    assert pathlib.Path("/usr/share/cockpit/anaconda-webui").is_dir()
-    validate_ks(pathlib.Path(KS))
-    launcher=pathlib.Path("/usr/bin/lumen-install")
-    liveinst=pathlib.Path(shutil.which("liveinst") or "/nonexistent").resolve(strict=True)
-    assert liveinst.is_file() and launcher.is_file()
+    root=root.resolve(strict=True)
+    assert root!=pathlib.Path("/") and root.name=="root"
+    assert (root/"usr/lib/systemd/systemd").is_file()
+    assert (root/"usr/share/lumen-installer/patched-modules.sha256").is_file()
+    assert (root/"usr/libexec/anaconda/webui-desktop").is_file()
+    assert (root/"usr/share/cockpit/anaconda-webui").is_dir()
+    validate_ks(root/KS.lstrip("/"))
+    launcher=root/"usr/bin/lumen-install"
+    candidates=[root/p for p in ("usr/bin/liveinst","usr/sbin/liveinst")]
+    candidates=[p for p in candidates if p.is_file() and not p.is_symlink()]
+    assert len(candidates)==1, candidates
+    liveinst=candidates[0]
     changes={launcher:launcher_source(launcher.read_text()),liveinst:liveinst_source(liveinst.read_text())}
-    for source in changes.values():
-        subprocess.run(["bash","-n"],input=source,text=True,check=True)
     for path,source in changes.items():
-        path.write_text(source)
-        subprocess.run(["restorecon",str(path)],check=True)
-    assert subprocess.check_output(["getenforce"],text=True).strip()=="Enforcing"
-    print("GUI_LIVE_LAUNCHER_TRIAL=applied",flush=True)
+        assert path.is_file() and not path.is_symlink()
+        assert path.resolve().is_relative_to(root/"usr")
+        subprocess.run(["bash","-n"],input=source,text=True,check=True)
+    # Detach any hardlink to the protected OCI/OSTree store before mutation.
+    # Preserve original ownership, mode, timestamps and SELinux xattrs.
+    for path,source in changes.items():
+        old=path.stat()
+        attrs={k:os.getxattr(path,k) for k in os.listxattr(path)}
+        assert "security.selinux" in attrs,path
+        tmp=path.with_name("."+path.name+".lumen-qa-new")
+        assert not tmp.exists()
+        subprocess.run(["cp","-a","--",str(path),str(tmp)],check=True)
+        tmp.write_text(source)
+        os.utime(tmp,ns=(old.st_atime_ns,old.st_mtime_ns))
+        assert tmp.stat().st_uid==old.st_uid and tmp.stat().st_gid==old.st_gid
+        assert tmp.stat().st_mode==old.st_mode
+        assert {k:os.getxattr(tmp,k) for k in os.listxattr(tmp)}==attrs
+        os.replace(tmp,path)
+        print("GUI_OFFLINE_PATCH",path.relative_to(root),attrs["security.selinux"],flush=True)
+    print("GUI_OFFLINE_LAUNCHER_TRIAL=applied",flush=True)
 
 if __name__=="__main__":
-    apply()
+    assert len(sys.argv)==2
+    apply(pathlib.Path(sys.argv[1]))

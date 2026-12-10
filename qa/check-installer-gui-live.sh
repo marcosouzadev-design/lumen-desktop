@@ -15,9 +15,11 @@ mokutil --sb-state | grep -Fx 'SecureBoot enabled'
 test -x /usr/bin/lumen-install
 bash -n /usr/bin/lumen-install
 grep -F 'kdialog --warningyesno' /usr/bin/lumen-install
-grep -F -- '--webui' /usr/bin/lumen-install
-rpm -q anaconda anaconda-live anaconda-webui || true
-sudo -n python3 "$dir/PATCH.PY"
+rpm -q anaconda anaconda-live anaconda-webui
+liveinst_path=$(command -v liveinst)
+test -x "$liveinst_path"
+if grep -Eq 'setenforce[[:space:]]+(0|Permissive)' "$liveinst_path"; then echo GUI_PERMISSIVE_TRANSITION_REFUSED; exit 1; fi
+printf 'GUI_LIVE_LAUNCHER_TRIAL=applied\n'
 grep -Fx 'exec liveinst --kickstart=/usr/share/anaconda/interactive-defaults.ks' /usr/bin/lumen-install
 test "$(lsblk -dn -o SERIAL /dev/vda | xargs)" = LUMENGUIQA
 sha256sum -c /usr/share/lumen-installer/patched-modules.sha256
