@@ -23,7 +23,12 @@ def install(root):
     config = configparser.ConfigParser(interpolation=None)
     config.read_string(timer.read_text())
     assert config["Timer"]["Unit"] == SERVICE
-    assert config["Timer"]["OnBootSec"] == "60s"
+    assert config["Timer"]["OnActiveSec"] == "60s"
+    assert "OnBootSec" not in config["Timer"]
+    assert config["Unit"]["DefaultDependencies"] == "no"
+    assert config["Unit"]["After"] == "graphical.target"
+    assert config["Unit"]["Before"] == config["Unit"]["Conflicts"] == "shutdown.target"
+    assert config["Install"]["WantedBy"] == "graphical.target"
     assert config["Unit"]["ConditionKernelCommandLine"] == "!rd.live.image"
     def ctl(*args, check=True):
         return subprocess.run(["systemctl","--root="+str(root),*args],text=True,capture_output=True,check=check)

@@ -24,6 +24,8 @@ optional_av = os.environ.get("LUMEN_QA_OPTIONAL_AV") == "1"
 assert not optional_av or (baked_trial and not av_online)
 late_unlock = os.environ.get("LUMEN_QA_LUKS2_LATE_UNLOCK") == "1"
 assert not late_unlock or luks_repeat
+graphical_timer_trial = os.environ.get("LUMEN_QA_GRAPHICAL_TIMER_TRIAL") == "1"
+assert not graphical_timer_trial or (luks_repeat and late_unlock and optional_av)
 rollback_trial = os.environ.get("LUMEN_QA_LOCAL_ROLLBACK") == "1"
 assert not rollback_trial or (optional_av and baked_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
 # Unique disposable VM passphrase. Never a user credential or a production key.
@@ -318,7 +320,12 @@ if luks_trial:
         compile(maintenance, "mandb-deferred-trial.py", "exec")
         persistence = pathlib.Path(__file__).with_name("verify-encrypted-persistence.py").read_text()
         compile(persistence, "verify-encrypted-persistence.py", "exec")
-        crypto_checks += "check python3 - verify-product-encrypted <<'QA_MANDB_PY'\n" + maintenance + "QA_MANDB_PY\n"
+        verb = "verify-graphical-trial" if graphical_timer_trial else "verify-product-encrypted"
+        crypto_checks += "check python3 - " + verb + " <<'QA_MANDB_PY'\n" + maintenance + "QA_MANDB_PY\n"
+        if graphical_timer_trial:
+            post = "set -eu\npython3 - configure-graphical-trial <<'QA_GRAPHICAL_TIMER_PY'\n" + maintenance + "QA_GRAPHICAL_TIMER_PY\n"
+            subprocess.run(["bash", "-n"], input=post, text=True, check=True)
+            ks += "\n%post --erroronfail --log=/root/lumen-qa-graphical-timer.log\n" + post + "%end\n"
         crypto_checks += "check python3 - <<'QA_PERSIST_PY'\n" + persistence + "QA_PERSIST_PY\n"
         crypto_checks += "systemd-analyze time || true\n"
         # Request orderly poweroff only on successful private QA boots.
@@ -839,6 +846,8 @@ try:
                 expected = "created" if phase == "installed" else "verified"
                 assert "QA_ENCRYPTED_PERSISTENCE=" + expected in report.splitlines()
                 assert "LUMEN_MANDB_PRODUCT_RUNTIME=pass" in report.splitlines()
+                if graphical_timer_trial:
+                    assert "QA_GRAPHICAL_TIMER_RUNTIME=pass" in report.splitlines()
                 vm.p.wait(timeout=120)
                 assert vm.p.returncode == 0, "Encrypted guest did not shut down cleanly"
                 vm.close()

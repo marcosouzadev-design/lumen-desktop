@@ -1,4 +1,4 @@
-name: Lumen Desktop - Beta 6 LUKS2 two cold boots and delayed unlock
+name: Lumen Desktop - Beta 6 LUKS2 graphical timer correction R2
 on:
   workflow_dispatch:
   push:
@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
           python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-graphical-timer.py
           python3 - <<'PY'
           import ast, pathlib, subprocess
           tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
@@ -58,13 +59,14 @@ jobs:
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Install encrypted Btrfs and validate two clean cold boots, persistence and maintenance
+      - name: Validate corrected graphical timer across two encrypted cold boots
         env:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_LUKS2: '1'
           LUMEN_QA_LUKS2_REPEAT: '1'
           LUMEN_QA_OPTIONAL_AV: '1'
           LUMEN_QA_LUKS2_LATE_UNLOCK: '1'
+          LUMEN_QA_GRAPHICAL_TIMER_TRIAL: '1'
         run: python3 qa/install-018a.py iso/Lumen-Beta6-ENGINEERING-x86_64.iso evidence
       - name: Verify original ISO remained unchanged
         if: always() && hashFiles('iso/SHA256SUMS') != ''

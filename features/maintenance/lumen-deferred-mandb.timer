@@ -1,11 +1,15 @@
 [Unit]
-Description=Lumen: manual index maintenance after boot
+Description=Lumen: manual index maintenance after graphical startup
+DefaultDependencies=no
+After=graphical.target
+Before=shutdown.target
+Conflicts=shutdown.target
 ConditionKernelCommandLine=!rd.live.image
 
 [Timer]
-OnBootSec=60s
+OnActiveSec=60s
 AccuracySec=1s
 Unit=fedora-atomic-desktop-mandb-update.service
 
 [Install]
-WantedBy=timers.target
+WantedBy=graphical.target

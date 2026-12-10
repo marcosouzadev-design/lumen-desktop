@@ -43,7 +43,7 @@ for valid in (True,False):
         else:
             m.install(r)
             assert not (wants/m.SERVICE).is_symlink()
-            assert (r/"etc/systemd/system/timers.target.wants"/m.TIMER).is_symlink()
+            assert (r/"etc/systemd/system/graphical.target.wants"/m.TIMER).is_symlink()
             assert (units/m.SERVICE).read_text()==sample
             assert not (r/"etc/systemd/system"/m.SERVICE).is_symlink()
             # Reapply a preset to the exact pair, never a system-wide preset-all.
@@ -52,5 +52,5 @@ for valid in (True,False):
             shutil.copyfile(here/"00-lumen-maintenance.preset",presets/"00-lumen-maintenance.preset")
             subprocess.run(["systemctl","--root="+str(r),"preset",m.SERVICE,m.TIMER],check=True)
             assert not (wants/m.SERVICE).is_symlink()
-            assert (r/"etc/systemd/system/timers.target.wants"/m.TIMER).is_symlink()
+            assert (r/"etc/systemd/system/graphical.target.wants"/m.TIMER).is_symlink()
 print("LUMEN_MANDB_PRODUCT_SOURCE_TEST=pass (2 scenarios)")
