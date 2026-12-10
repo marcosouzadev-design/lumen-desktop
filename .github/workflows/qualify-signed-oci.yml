@@ -1,0 +1,41 @@
+name: Lumen Desktop - RC1 signed OCI transport qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-signed-oci.yml'
+      - 'features/updates/**'
+      - 'qa/verify-signed-oci.py'
+permissions:
+  contents: read
+concurrency:
+  group: lumen-rc1-signed-oci
+  cancel-in-progress: false
+jobs:
+  signature-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install tools from signed Ubuntu repositories
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends skopeo docker-registry openssl curl
+          skopeo --version
+          skopeo generate-sigstore-key --help
+          python3 -m py_compile qa/verify-signed-oci.py features/updates/generate-trust-policy.py
+      - name: Verify signed and rejected OCI images over TLS
+        run: python3 qa/verify-signed-oci.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC1-signed-oci-evidence
+          path: |
+            evidence/result.json
+            evidence/registry.log
+          if-no-files-found: warn
+          retention-days: 7
