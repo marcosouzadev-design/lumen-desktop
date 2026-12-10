@@ -16,6 +16,8 @@ mandb_product = os.environ.get("LUMEN_QA_MANDB_PRODUCT") == "1"
 assert not mandb_product or (profile_trial and not mandb_trial)
 luks_trial = os.environ.get("LUMEN_QA_LUKS2") == "1"
 assert not luks_trial or (baked_trial and not session_trial and not mandb_trial and not mandb_product)
+luks_repeat = os.environ.get("LUMEN_QA_LUKS2_REPEAT") == "1"
+assert not luks_repeat or luks_trial
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
 iso, output = sys.argv[1:]
@@ -290,7 +292,21 @@ if luks_trial:
     compile(crypto_probe, "verify-luks2-root.py", "exec")
     anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
     assert ks.count(anchor) == 1
-    ks = ks.replace(anchor, "check python3 - <<'QA_LUKS_PY'\n" + crypto_probe + "QA_LUKS_PY\n" + anchor, 1)
+    crypto_checks = "check python3 - <<'QA_LUKS_PY'\n" + crypto_probe + "QA_LUKS_PY\n"
+    if luks_repeat:
+        maintenance = pathlib.Path(__file__).with_name("mandb-deferred-trial.py").read_text()
+        compile(maintenance, "mandb-deferred-trial.py", "exec")
+        persistence = pathlib.Path(__file__).with_name("verify-encrypted-persistence.py").read_text()
+        compile(persistence, "verify-encrypted-persistence.py", "exec")
+        crypto_checks += "check python3 - verify-product-encrypted <<'QA_MANDB_PY'\n" + maintenance + "QA_MANDB_PY\n"
+        crypto_checks += "check python3 - <<'QA_PERSIST_PY'\n" + persistence + "QA_PERSIST_PY\n"
+        crypto_checks += "systemd-analyze time || true\n"
+        # Request orderly poweroff only on successful private QA boots.
+        end = "echo LUMEN_INSTALLED_QA_END\nsync\n"
+        assert ks.count(end) == 1
+        ks = ks.replace(end, end + 'if test "$rc" -eq 0; then\n    sleep 20\n    systemctl poweroff\n    exit 0\nfi\n', 1)
+    ks = ks.replace(anchor, crypto_checks + anchor, 1)
+
 
 if upstream_trial:
     # Explicit graphical default; still execute noninteractive backend QA.
@@ -700,16 +716,19 @@ try:
     # Baseline report and optional recovery trial, same disk and EFI state.
     # NO ISO or QA USB connected for either boot.
     baseline_ok = False
-    for phase in ("installed", "installed-repair"):
+    boot_ids = []
+    crypto_ids = []
+    phases = ("installed", "installed-second") if luks_repeat else ("installed", "installed-repair")
+    for phase in phases:
         vm = VM(phase, False)
         if luks_trial:
-            assert phase == "installed"
+            assert phase in ("installed", "installed-second")
             # A single keyboard attempt in an isolated VM. Capture the pre-unlock
             # screen; do not send a credential to any real disk or remote host.
             time.sleep(45)
             if vm.p.poll() is not None or "LUMEN_INSTALLED_QA_BEGIN" in vm.read_serial():
                 raise RuntimeError("Unexpected encrypted boot state before unlock")
-            vm.shot("installed-before-unlock")
+            vm.shot(phase + "-before-unlock")
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
@@ -748,6 +767,23 @@ try:
             raise RuntimeError("Original baseline and recovery trial NOT APPROVED")
         baseline_ok = passed
         if passed:
+            if luks_repeat:
+                ids = re.findall(r"^QA_PERSIST_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
+                disks = re.findall(r"^QA_LUKS_CONTAINER_UUID=([0-9a-f-]{36})$", report, re.M)
+                assert len(ids) == len(disks) == 1, "Missing boot or container identity"
+                boot_ids.extend(ids)
+                crypto_ids.extend(disks)
+                expected = "created" if phase == "installed" else "verified"
+                assert "QA_ENCRYPTED_PERSISTENCE=" + expected in report.splitlines()
+                assert "LUMEN_MANDB_PRODUCT_RUNTIME=pass" in report.splitlines()
+                vm.p.wait(timeout=120)
+                assert vm.p.returncode == 0, "Encrypted guest did not shut down cleanly"
+                vm.close()
+                vm = None
+                if phase == "installed":
+                    continue
+                assert len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
+                print("QA_LUKS2_TWO_COLD_BOOTS=pass", flush=True)
             break
         if strict_trial:
             raise RuntimeError("Installer first boot NOT APPROVED; no recovery attempted")
@@ -765,7 +801,11 @@ try:
         vm = None
     if not baseline_ok:
         raise RuntimeError("Baseline not approved")
-    (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; GUI authorization and online QA not approved\n")
+    if luks_repeat:
+        assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
+        (out / "status.txt").write_text("PASS: Beta5 encrypted root, persistence, maintenance and two orderly cold boots; interactive GUI and online QA not approved\n")
+    else:
+        (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; GUI authorization and online QA not approved\n")
 except Exception as e:
     (out / "status.txt").write_text("NOT APPROVED: " + str(e) + "\n")
     raise

@@ -16,6 +16,9 @@ assert any(row[0] == "crypt" for row in rows), rows
 containers = [row[1] for row in rows if len(row) == 3 and row[2] == "crypto_LUKS"]
 assert len(containers) == 1, containers
 assert containers[0].startswith("/dev/vda"), containers
+uuid = run("cryptsetup", "luksUUID", containers[0])
+assert re.fullmatch(r"[0-9a-f-]{36}", uuid), uuid
+print("QA_LUKS_CONTAINER_UUID=" + uuid, flush=True)
 header = run("cryptsetup", "luksDump", containers[0])
 assert re.search(r"^Version:\s+2\s*$", header, re.M), "LUKS2 header not found"
 assert re.search(r"(?:^|\s)rd\.luks\.uuid=", pathlib.Path("/proc/cmdline").read_text()), "No LUKS boot argument"

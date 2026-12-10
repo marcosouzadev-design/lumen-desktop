@@ -74,10 +74,14 @@ def monotonic_us(unit, interface, prop, run=subprocess.check_output):
     print(f"QA_MANDB_TIMESTAMP {unit} {prop} {value}", flush=True)
     return value
 
-def verify(product=False):
+def verify(product=False, encrypted=False):
     root = pathlib.Path("/")
     assert os.geteuid() == 0
-    assert (root / "etc/lumen-qa/session-fixture-ready").is_file()
+    if encrypted:
+        assert product and (root / "etc/lumen-qa/first-boot.sh").is_file()
+        assert not (root / "etc/lumen-qa/session-fixture-ready").exists()
+    else:
+        assert (root / "etc/lumen-qa/session-fixture-ready").is_file()
     assert "rd.live.image" not in pathlib.Path("/proc/cmdline").read_text().split()
     timer = "lumen-deferred-mandb.timer" if product else TIMER
     proof = "usr/share/lumen/maintenance/mandb-vendor.sha256" if product else "etc/lumen-qa/mandb-vendor.sha256"
@@ -117,5 +121,7 @@ if __name__ == "__main__":
         verify()
     elif sys.argv[1] == "verify-product":
         verify(product=True)
+    elif sys.argv[1] == "verify-product-encrypted":
+        verify(product=True, encrypted=True)
     else:
         raise SystemExit("Unknown QA operation")
