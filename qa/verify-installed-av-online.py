@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """QA only: official FreshClam service, real unprivileged scans and offline persistence."""
-import hashlib, json, os, pathlib, re, subprocess, tempfile
+import hashlib, json, os, pathlib, re, subprocess, pwd
 
 def run(args, timeout=60):
     p = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
@@ -54,19 +54,40 @@ for name in ("main","daily","bytecode"):
 digest=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
 print("QA_AV_DB_SET_SHA256="+digest,flush=True)
 require(["runuser","-u","lumenqa","--","/usr/bin/lumen-av","status"])
-# Standard harmless EICAR antivirus test string; never execute any fixture.
-with tempfile.TemporaryDirectory(prefix="lumen-av-qa-") as td:
-    root=pathlib.Path(td)
-    root.chmod(0o755)
+# Create and read fixtures as the same unprivileged account that runs the scanner.
+# Do not relax the service umask, file policy, SELinux, or the product scanner.
+FIXTURE_SOURCE = "import os, pathlib, tempfile\nos.umask(0o077)\nhome=pathlib.Path.home()\nassert home.is_dir() and home.stat().st_uid==os.getuid()\nroot=pathlib.Path(tempfile.mkdtemp(prefix=\".lumen-av-qa-\",dir=home))\n(root/\"clean.txt\").write_text(\"Harmless Lumen antivirus test fixture\\n\")\n(root/\"eicar.txt\").write_bytes(b\"X5O!P%@AP[4\"+b\"\\\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\")\nassert (root/\"eicar.txt\").stat().st_size==68\nprint(root)\n"
+account=pwd.getpwnam("lumenqa")
+assert account.pw_uid>0
+user=["runuser","-u","lumenqa","--"]
+root=pathlib.Path(require(user+["python3","-c",FIXTURE_SOURCE]))
+assert root.parent==pathlib.Path(account.pw_dir) and root.name.startswith(".lumen-av-qa-")
+assert root.is_dir() and not root.is_symlink()
+try:
+    assert root.stat().st_uid==account.pw_uid and (root.stat().st_mode & 0o777)==0o700
     clean=root/"clean.txt"
-    clean.write_text("Harmless Lumen antivirus test fixture\n")
     sample=root/"eicar.txt"
-    sample.write_bytes(b"X5O!P%@AP[4"+b"\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
-    prefix=["runuser","-u","lumenqa","--","/usr/bin/lumen-scan"]
+    for file in (clean,sample):
+        assert file.is_file() and not file.is_symlink()
+        assert file.stat().st_uid==account.pw_uid and (file.stat().st_mode & 0o777)==0o600
+        require(user+["test","-r",str(file)])
+    require(user+["id","-Z"])
+    require(["ls","-ldZ",str(root),str(clean),str(sample)])
+    # Read the exact files as the scanner user without printing their contents.
+    require(user+["sha256sum",str(clean),str(sample)])
+    print("QA_AV_USER_FIXTURE=pass",flush=True)
+    prefix=user+["/usr/bin/lumen-scan"]
     require(prefix+[str(clean)],timeout=120)
+    print("QA_AV_CLEAN_SCAN=pass",flush=True)
     p=run(prefix+[str(sample)],timeout=120)
-    assert p.returncode==1 and "Eicar" in p.stdout.title() and "FOUND" in p.stdout
+    assert p.returncode==1 and "eicar" in p.stdout.lower() and "FOUND" in p.stdout
     print("QA_AV_EICAR=pass",flush=True)
+except Exception:
+    run(["journalctl","-b","--no-pager","-g","avc:.*denied","-n","80"],timeout=30)
+    raise
+finally:
+    require(user+["rm","-f","--",str(root/"clean.txt"),str(root/"eicar.txt")])
+    require(user+["rmdir","--",str(root)])
 assert require(["getenforce"])=="Enforcing"
 require(["systemctl","is-active","firewalld"])
 assert not require(["systemctl","--failed","--no-legend","--plain"])

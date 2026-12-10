@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
           python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-av-user-fixture.py
           python3 - <<'PY'
           import ast, pathlib, subprocess
           tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
@@ -58,7 +59,7 @@ jobs:
           sudo chmod 0666 /dev/kvm
           python3 -m py_compile qa/install-018a.py
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Qualify real managed ClamAV update and offline reboot
+      - name: Qualify managed ClamAV R2 with user-owned fixtures and offline reboot
         env:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_AV_ONLINE: '1'
