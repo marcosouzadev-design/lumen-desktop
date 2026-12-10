@@ -65,7 +65,9 @@ exit 0""")
     expect(res.returncode==0 and events()==['dialog:--warningyesno'],'installer Live cancellation without sudo or Anaconda')
     # Real scanner smoke test: no signature downloads, no malicious payload, no mocks.
     actual=run('lumen-scan',sample)
-    if actual.returncode==0:
+    if os.environ.get("LUMEN_QA_OPTIONAL_AV") == "1":
+        expect(actual.returncode==2 and "não instalado" in actual.stdout,"optional scanner absent and fail closed")
+    elif actual.returncode==0:
         print('CLAMAV_REAL=clean-fixture',flush=True)
     elif actual.returncode==2 and any(x in actual.stdout.lower() for x in ('no supported database','no database','database directory','database files','database load')):
         print('CLAMAV_REAL=missing-signatures-fail-closed',flush=True)

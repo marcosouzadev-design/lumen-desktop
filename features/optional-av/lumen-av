@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+if [[ $# == 0 ]]; then set -- status; fi
+case "$1" in
+  status)
+    echo 'Lumen Security | Antivírus complementar'
+    if ! command -v clamscan >/dev/null; then
+      echo 'ClamAV não instalado. Nenhuma análise antimalware disponível pelo Lumen.'
+      echo 'Secure Boot, SELinux e firewall são proteções independentes.'
+      echo 'Consulte a documentação de instalação opcional no Lumen Center.'
+      exit 2
+    fi
+    echo 'ClamAV detectado; a presença do programa não comprova proteção residente.'
+    clamscan --version || exit 2
+    echo 'A disponibilidade das assinaturas e da análise deve ser verificada.'
+    ;;
+  update)
+    echo 'Atualize as assinaturas conforme a solução instalada. A edição base não gerencia FreshClam.'
+    exit 2;;
+  *) echo 'Uso: lumen-av status|update' >&2; exit 2;;
+esac

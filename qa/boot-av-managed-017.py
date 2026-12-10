@@ -20,14 +20,22 @@ if mode != 'bios':
 (out/'qemu-command.txt').write_text(' '.join(args)+'\n')
 media = out/'media'
 media.mkdir(exist_ok=True)
+optional_av = '--optional-av' in sys.argv[4:]
 (media/'qa.sh').write_text("#!/bin/bash\nset -u\ndir=$(cd -- \"$(dirname -- \"$0\")\" && pwd)\ntmp=\"$dir/REPORT.TMP\"\nreport=\"$dir/REPORT.TXT\"\n(\nprintf 'LUMEN_QA_BEGIN\\n'\nprintf 'USER='; id -un\ncat /etc/os-release\nprintf 'MODE='; if test -d /sys/firmware/efi; then echo UEFI; else echo BIOS; fi\nprintf 'SECURE='; mokutil --sb-state\nprintf 'SELINUX='; getenforce\nprintf 'FIREWALL='; systemctl is-active firewalld\nprintf 'PLASMA='; if pgrep -u \"$(id -u)\" -x plasmashell >/dev/null; then echo yes; else echo no; fi\nprintf 'WAYLAND='; if pgrep -u \"$(id -u)\" -x kwin_wayland >/dev/null; then echo yes; else echo no; fi\nprintf 'SESSION_TYPE=%s\\n' \"${XDG_SESSION_TYPE:-unknown}\"\nprintf 'LIVE='; if grep -qw rd.live.image /proc/cmdline; then echo yes; else echo no; fi\nprintf 'GRAPHICAL='; systemctl is-active graphical.target\nprintf 'ROOT='; findmnt -n -o SOURCE,FSTYPE,OPTIONS /\ncat /proc/cmdline\nloginctl list-sessions --no-pager\nsystemctl --failed --no-pager\nprintf 'BOOTUPD_ACTIVE='; systemctl show -p ActiveState --value bootloader-update.service\nprintf 'BOOTUPD_CONDITION='; systemctl show -p ConditionResult --value bootloader-update.service\nprintf 'BOOTUPD_RESULT='; systemctl show -p Result --value bootloader-update.service\nprintf 'FAILED_COUNT='; systemctl --failed --no-legend --plain | wc -l\nsystemctl status bootloader-update.service --no-pager || true\njournalctl -b -u bootloader-update.service --no-pager -n 60 || true\nprintf '\\n=== MCE SERVICE DIAGNOSTICS ===\\n'\nsystemctl status mcelog.service --no-pager || true\nsystemctl cat mcelog.service --no-pager || true\nsystemctl show mcelog.service -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p ConditionResult -p ExecStart -p ExecCondition -p FragmentPath\njournalctl -b -u mcelog.service --no-pager -n 100 || true\nprintf '\\n=== GUEST CPU AND MCE DEVICE ===\\n'\nlscpu\nhead -n 28 /proc/cpuinfo\nls -l /dev/mcelog /sys/devices/system/machinecheck /sys/devices/system/edac/mc 2>&1 || true\nrpm -q mcelog rasdaemon || true\ncommand -v mcelog || true\nif command -v mcelog >/dev/null; then\n    mcelog --is-cpu-supported\n    printf 'MCE_CPU_SUPPORTED_RC=%s\\n' \"$?\"\nfi\nprintf 'MCE_ACTIVE='; systemctl show -p ActiveState --value mcelog.service\nprintf 'MCE_RESULT='; systemctl show -p Result --value mcelog.service\nprintf 'MCE_CONDITION='; systemctl show -p ConditionResult --value mcelog.service\nprintf 'MCE_GUARD='\nif systemctl show -p ExecCondition --value mcelog.service | grep -Fq -- '--is-cpu-supported'; then echo yes; else echo no; fi\nprintf 'MCE_DEVICE='; if test -c /dev/mcelog; then echo yes; else echo no; fi\nprintf '=== EDAC module availability and loaded drivers (diagnostic) ===\\n'\nmodinfo edac_mce_amd 2>&1 || true\nlsmod | grep -E '(^edac|amd64_edac|mce)' || true\n\nprintf '=== END MCE DIAGNOSTICS ===\\n'\n\nfree -m\nsystemd-analyze time\nfor t in lumen-center lumen-compat lumen-scan lumen-install; do command -v \"$t\" || true; done\nclamscan --version\nprintf '\\n=== LUMEN APPLICATION SAFE FUNCTIONAL QA ===\\n'\npython3 \"$dir/APPS.PY\"\nprintf 'APPS_TEST_RC=%s\\n' \"$?\"\n\nprintf '\\n=== LUMEN MANAGED AV QA ===\\n'\npython3 \"$dir/MANAGED.PY\"\nprintf 'MANAGED_AV_RC=%s\\n' \"$?\"\n\nif test -f \"$dir/SIGN.PY\"; then python3 \"$dir/SIGN.PY\"; printf 'SIGNATURE_RUNTIME_RC=%s\\n' \"$?\"; fi\nprintf 'LUMEN_QA_END\\n'\n) > \"$tmp\" 2>&1\nmv -f \"$tmp\" \"$report\" && sync \"$report\" && sync\nprintf 'QA report saved: %s\\n' \"$report\"\n")
+if optional_av:
+    p = media/'qa.sh'
+    s = p.read_text()
+    assert s.count("clamscan --version\n")==1
+    s=s.replace("clamscan --version\n","")
+    s=s.replace('python3 "$dir/APPS.PY"','LUMEN_QA_OPTIONAL_AV=1 python3 "$dir/APPS.PY"')
+    p.write_text(s)
 disk = out/'qa-media.img'
 with disk.open('wb') as fd:
     fd.truncate(32*1024*1024)
 subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-live-apps.py')),'::APPS.PY'],check=True)
-subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-av-managed-017.py')),'::MANAGED.PY'],check=True)
+subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('verify-optional-av-base.py' if optional_av else 'test-av-managed-017.py')),'::MANAGED.PY'],check=True)
 signature_trial = mode == 'secure' and '--signature' in sys.argv[4:]
 if signature_trial:
     subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-signature-runtime.py')),'::SIGN.PY'],check=True)
@@ -109,6 +117,9 @@ try:
     report=data.split('LUMEN_QA_BEGIN',1)[1].split('LUMEN_QA_END',1)[0]
     print(report)
     required=['MANAGED_AV_TESTS=pass','MANAGED_AV_RC=0','APPS_SAFE_TESTS=pass','APPS_TEST_RC=0','BOOTUPD_ACTIVE=inactive','BOOTUPD_CONDITION=no','BOOTUPD_RESULT=success','FAILED_COUNT=0','SESSION_TYPE=wayland','USER=liveuser','PLASMA=yes','WAYLAND=yes','LIVE=yes','SELINUX=Enforcing','FIREWALL=active','GRAPHICAL=active','MODE='+('BIOS' if mode=='bios' else 'UEFI')]
+    if optional_av:
+        required.remove('MANAGED_AV_TESTS=pass')
+        required.append('LUMEN_OPTIONAL_AV_RUNTIME=pass')
     if mode=='secure': required.append('SECURE=SecureBoot enabled')
     elif mode=='uefi-disabled': required.append('SECURE=SecureBoot disabled')
     elif mode=='uefi': required.append("SECURE=This system doesn't support Secure Boot")

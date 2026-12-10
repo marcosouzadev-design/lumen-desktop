@@ -66,7 +66,7 @@ sudo unsquashfs -s "$work/repaired.squashfs" | tee reports/squashfs-after.txt
 mkdir "$work/verify"
 sudo mount -t squashfs -o loop,ro,nodev,nosuid,noexec "$work/repaired.squashfs" "$work/verify"
 # Mandatory validation of the actual compressed filesystem, not the source tree.
-sudo python3 - "$work/verify" <<'PY' | tee reports/selinux-label-verification.txt
+sudo python3 - "$work/verify" "${LUMEN_OPTIONAL_AV:-0}" <<'PY' | tee reports/selinux-label-verification.txt
 import os, sys
 root=sys.argv[1]
 expected={
@@ -117,6 +117,15 @@ expected={
     "/etc/selinux/targeted/contexts/users/user_u": "default_context_t",
     "/etc/selinux/targeted/contexts/users/xguest_u": "default_context_t",
 }
+if sys.argv[2]=="1":
+    for name in ("lumen-av-update.service","lumen-av-update.timer"):
+        path="/usr/lib/systemd/system/"+name
+        assert not os.path.lexists(root+path), path
+        del expected[path]
+    assert not os.path.lexists(root+"/usr/lib/tmpfiles.d/lumen-clamav.conf")
+    print("LUMEN_OPTIONAL_AV_SQUASHFS=pass")
+else:
+    assert sys.argv[2]=="0"
 for path, want in expected.items():
     value=os.getxattr(root+path, "security.selinux").decode().strip("\x00")
     print(path, value)

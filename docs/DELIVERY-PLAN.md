@@ -37,3 +37,7 @@
 Preservar o escopo original: Live USB, instalação gráfica e atômica, raiz protegida, criptografia selecionável, Secure Boot, SELinux, firewall, atualização assinada/rollback, ClamAV e sandbox; administração, desktop e compatibilidade Windows com limitações explícitas. Boot <=15 s e RAM ociosa <1 GiB são metas a medir em hardware de referência, sem VM Windows e scanner residente; não alegar cumprimento sem evidência. Drivers e periféricos exigem hardware representativo. Nenhum software proprietário de Windows ou licença incluído.
 
 Este documento estabelece estratégia, não comprova implementação das funcionalidades pendentes. A primeira execução 0.1.8-A continua sob diagnóstico.
+
+## Revisão de escopo aprovada — Beta6
+
+Antivírus complementar passa a ser opcional e não bloqueia o lançamento da ISO base. Preservar firewall, SELinux, Secure Boot, LUKS2, raiz imutável, sandbox e atualização assinada/rollback como requisitos nativos. A central informa ausência de scanner, sem falso resultado de arquivo limpo, e a associação EXE/MSI mantém fail-closed. Módulo ClamAV e compatibilidade comercial têm homologação própria após instalação. Não prometer instalação de RPM em raiz imutável ou alterar política de segurança para viabilizar scanner. O guia inicial informa a pendência; nenhuma opção comercial é certificada.

@@ -20,6 +20,8 @@ luks_repeat = os.environ.get("LUMEN_QA_LUKS2_REPEAT") == "1"
 assert not luks_repeat or luks_trial
 av_online = os.environ.get("LUMEN_QA_AV_ONLINE") == "1"
 assert not av_online or (baked_trial and not session_trial and not luks_trial and not mandb_trial and not mandb_product)
+optional_av = os.environ.get("LUMEN_QA_OPTIONAL_AV") == "1"
+assert not optional_av or (baked_trial and not av_online)
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
 iso, output = sys.argv[1:]
@@ -244,6 +246,18 @@ FSTAB_QA
 fi
 exit "$rc"
 """
+if optional_av:
+    # Require absence, rather than accepting a failed or missing AV update.
+    start = probe.index("check systemctl is-enabled lumen-av-update.timer\n")
+    stop = probe.index("check bash -c 'systemctl show -p ExecCondition", start)
+    optional_probe = pathlib.Path(__file__).with_name("verify-optional-av-base.py").read_text()
+    compile(optional_probe, "verify-optional-av-base.py", "exec")
+    probe = probe[:start] + "check python3 - <<'QA_OPTIONAL_AV'\n" + optional_probe + "QA_OPTIONAL_AV\n" + probe[stop:]
+    start = probe.index("/usr/bin/lumen-av status\navrc=$?")
+    stop = probe.index("echo LUMEN_INSTALLED_QA_RC=$rc\n", start)
+    probe = probe[:start] + probe[stop:]
+    probe = probe.replace("getent passwd clamupdate\nls -ldZ /var/lib /var/lib/clamav || true\nnamei -l /var/lib/clamav || true\n", "")
+    probe = probe.replace("systemctl status bootloader-update.service mcelog.service lumen-av-update.timer", "systemctl status bootloader-update.service mcelog.service")
 ks = """#version=DEVEL
 cmdline
 lang en_US.UTF-8

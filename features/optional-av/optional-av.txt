@@ -1,0 +1,18 @@
+Lumen Security — antivírus complementar
+
+A edição base não inclui ClamAV, FreshClam, bases de assinaturas ou serviços
+de atualização de antivírus. Secure Boot, SELinux, firewall, criptografia
+selecionável e raiz imutável permanecem independentes.
+
+A instalação opcional de scanners com acesso ao host será qualificada
+separadamente. A arquitetura bootc exige preservar atualização atômica,
+assinaturas e rollback; não use dnf diretamente na raiz imutável.
+Não há instalador automático de antivírus homologado nesta versão.
+ClamAV: https://www.clamav.net/
+ESET, Bitdefender e Sophos: verificar produto Linux, versão, licença,
+suporte do fabricante, política SELinux e compatibilidade com bootc.
+Não alterar contextos ou desativar SELinux para fazer um scanner funcionar.
+
+O Lumen Compatibility não libera EXE/MSI por sua associação quando o scanner
+está ausente, sem assinaturas ou falha. O usuário ainda pode instalar
+Bottles/Steam separadamente; não há promessa de bloqueio global de execução.
