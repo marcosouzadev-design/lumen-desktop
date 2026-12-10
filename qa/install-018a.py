@@ -14,6 +14,10 @@ mandb_trial = os.environ.get("LUMEN_QA_DEFER_MANDB") == "1"
 assert not mandb_trial or profile_trial
 mandb_product = os.environ.get("LUMEN_QA_MANDB_PRODUCT") == "1"
 assert not mandb_product or (profile_trial and not mandb_trial)
+luks_trial = os.environ.get("LUMEN_QA_LUKS2") == "1"
+assert not luks_trial or (baked_trial and not session_trial and not mandb_trial and not mandb_product)
+# Unique disposable VM passphrase. Never a user credential or a production key.
+luks_passphrase = secrets.token_hex(16) if luks_trial else None
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
@@ -278,6 +282,16 @@ ln -s ../lumen-install-qa.timer /etc/systemd/system/timers.target.wants/lumen-in
 %end
 """
 ks = ks.replace("HASH_PLACEHOLDER", password_hash)
+if luks_trial:
+    anchor = "autopart --type=btrfs --noswap\n"
+    assert ks.count(anchor) == 1
+    ks = ks.replace(anchor, "autopart --type=btrfs --noswap --encrypted --luks-version=luks2 --passphrase=" + luks_passphrase + "\n", 1)
+    crypto_probe = pathlib.Path(__file__).with_name("verify-luks2-root.py").read_text()
+    compile(crypto_probe, "verify-luks2-root.py", "exec")
+    anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
+    assert ks.count(anchor) == 1
+    ks = ks.replace(anchor, "check python3 - <<'QA_LUKS_PY'\n" + crypto_probe + "QA_LUKS_PY\n" + anchor, 1)
+
 if upstream_trial:
     # Explicit graphical default; still execute noninteractive backend QA.
     ks = ks.replace("firstboot --disable\n", "firstboot --disable\nxconfig --startxonboot\n", 1)
@@ -608,7 +622,8 @@ class VM:
         ppm.unlink()
 
     def read_serial(self):
-        return self.serial.read_text(errors="replace") if self.serial.exists() else ""
+        value = self.serial.read_text(errors="replace") if self.serial.exists() else ""
+        return value.replace(luks_passphrase, "[REDACTED_QA_KEY]") if luks_trial else value
 
     def close(self):
         if self.p.poll() is None:
@@ -687,6 +702,17 @@ try:
     baseline_ok = False
     for phase in ("installed", "installed-repair"):
         vm = VM(phase, False)
+        if luks_trial:
+            assert phase == "installed"
+            # A single keyboard attempt in an isolated VM. Capture the pre-unlock
+            # screen; do not send a credential to any real disk or remote host.
+            time.sleep(45)
+            if vm.p.poll() is not None or "LUMEN_INSTALLED_QA_BEGIN" in vm.read_serial():
+                raise RuntimeError("Unexpected encrypted boot state before unlock")
+            vm.shot("installed-before-unlock")
+            vm.type_text(luks_passphrase)
+            vm.key("ret")
+            print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
         deadline = time.monotonic() + 600
         report = ""
         while time.monotonic() < deadline:
@@ -756,6 +782,13 @@ finally:
         import re
         safe = dest.read_text(errors="replace").replace(password_hash, "[REDACTED_QA_HASH]")
         safe = re.sub(r'\$6\$[^\s]+', '[REDACTED_HASH]', safe)
+        if luks_trial:
+            safe = safe.replace(luks_passphrase, "[REDACTED_QA_KEY]")
         dest.write_text(safe)
         print("=== GUEST INSTALLER CONSOLE ===\n" + safe[-12000:], flush=True)
+    if luks_trial:
+        for log in out.glob("*.log"):
+            value = log.read_text(errors="replace")
+            if luks_passphrase in value:
+                log.write_text(value.replace(luks_passphrase, "[REDACTED_QA_KEY]"))
     (out / "PRIVATE-QA-ONLY.iso").unlink(missing_ok=True)
