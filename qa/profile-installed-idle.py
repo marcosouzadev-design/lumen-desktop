@@ -40,6 +40,12 @@ def profile():
         env=(pathlib.Path("/proc")/str(pid)/"environ").read_bytes().split(b"\0")
         assert b"QT_QUICK_BACKEND=software" in env, "QA shell environment not applied"
         print("QA_SOFTWARE_SHELL_ENV=verified",flush=True)
+    if pathlib.Path("/etc/lumen-qa/allocator-trial").exists():
+        for name in ("plasmashell","kwin_wayland"):
+            pid=int(subprocess.check_output(["pgrep","-u",str(uid),"-x",name],text=True).strip())
+            env=(pathlib.Path("/proc")/str(pid)/"environ").read_bytes().split(b"\0")
+            assert b"MALLOC_ARENA_MAX=2" in env and b"LP_NUM_THREADS=2" in env, name
+        print("QA_ALLOCATOR_TRIAL_ENV=verified",flush=True)
     samples=[]
     for i in range(3):
         assert not welcome_running(), "Welcome restarted during measurement"

@@ -12,6 +12,8 @@ profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
 assert not software_shell_trial or profile_trial
+allocator_trial = os.environ.get("LUMEN_QA_ALLOCATOR_TRIAL") == "1"
+assert not allocator_trial or software_shell_trial
 mandb_trial = os.environ.get("LUMEN_QA_DEFER_MANDB") == "1"
 assert not mandb_trial or profile_trial
 mandb_product = os.environ.get("LUMEN_QA_MANDB_PRODUCT") == "1"
@@ -397,6 +399,8 @@ if session_trial:
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"
+    if allocator_trial:
+        post_fixture += "\nfor unit in plasma-plasmashell plasma-kwin_wayland; do\n  install -d -m 0755 /etc/systemd/user/$unit.service.d\n  printf '[Service]\\nEnvironment=MALLOC_ARENA_MAX=2\\nEnvironment=LP_NUM_THREADS=2\\n' > /etc/systemd/user/$unit.service.d/91-lumen-qa-allocator.conf\n  restorecon -RF /etc/systemd/user/$unit.service.d\ndone\ntouch /etc/lumen-qa/allocator-trial\n"
     if profile_trial:
         profiler = pathlib.Path(__file__).with_name("profile-installed-idle.py").read_text()
         compile(profiler, "profile-installed-idle.py", "exec")

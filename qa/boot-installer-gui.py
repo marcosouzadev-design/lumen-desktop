@@ -29,11 +29,13 @@ args += ['-drive',f'if=none,id=target,format=qcow2,file={target}', '-device','vi
 media = out/'media'
 media.mkdir(exist_ok=True)
 (media/'qa.sh').write_bytes(pathlib.Path(__file__).with_name('check-installer-gui-live.sh').read_bytes())
+(media/'patch.py').write_bytes(pathlib.Path(__file__).with_name('patch-live-installer-r4.py').read_bytes())
 disk = out/'qa-media.img'
 with disk.open('wb') as fd:
     fd.truncate(32*1024*1024)
 subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
+subprocess.run(['mcopy','-i',str(disk),str(media/'patch.py'),'::PATCH.PY'],check=True)
 log = (out/'qemu.log').open('w')
 p = subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT)
 s = socket.socket(socket.AF_UNIX)
@@ -105,7 +107,7 @@ try:
     time.sleep(.12)
     rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
     shot('05b-confirmation-click')
-    for delay,name in [(20,'06-authorized-launch'),(40,'07-webui'),(80,'08-webui-late')]:
+    for delay,name in [(20,'06-authorized-launch'),(40,'07-webui'),(180,'08-webui-late')]:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during GUI launch')
         shot(name)
@@ -115,13 +117,13 @@ try:
     subprocess.run(['mcopy','-i',str(disk),'::REPORT.TXT',str(extracted)],check=True)
     report=extracted.read_text(errors='replace').replace('\r','')
     print(report,flush=True)
-    required=['GUI_QA_BASELINE=pass','GUI_WARNING_FIRST=observed','GUI_CANCEL=pass',
-        'GUI_WARNING_SECOND=observed','GUI_AUTHORIZED_LAUNCH=pass','GUI_WEBUI_PROCESS=pass','GUI_QA_END']
+    required=['GUI_QA_BASELINE=pass','GUI_LIVE_LAUNCHER_TRIAL=applied','GUI_WARNING_FIRST=observed','GUI_CANCEL=pass',
+        'GUI_WARNING_SECOND=observed','GUI_AUTHORIZED_LAUNCH=pass','GUI_WEBUI_PROCESS=pass','GUI_WEBUI_BACKEND_READY=pass','GUI_ENFORCING_DURING=pass','GUI_QA_END']
     missing=[x for x in required if x not in report.splitlines()]
     if missing: raise RuntimeError('GUI evidence missing: '+str(missing))
     subprocess.run(['qemu-img','compare','-f','qcow2','-F','qcow2',str(target),str(blank)],check=True)
     print('QA_GUI_DISK_UNCHANGED=pass',flush=True)
-    (out/'status.txt').write_text('PASS: normal Live launch, warning cancellation and authorized webui process; disk unchanged; visual review and interactive installation not qualified\n')
+    (out/'status.txt').write_text('PASS: disposable Live launcher correction, cancellation, authorized local WebUI backend ready; disk unchanged; original ISO launcher and full interactive installation not qualified\n')
 except Exception as e:
     (out/'status.txt').write_text('NOT APPROVED: '+str(e)+'\n')
     raise

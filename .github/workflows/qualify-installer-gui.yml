@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC1 graphical installer launch qualification R3
+name: Lumen Desktop - RC1 graphical installer launch qualification R4
 on:
   workflow_dispatch:
   push:
@@ -7,6 +7,7 @@ on:
       - '.github/workflows/qualify-installer-gui.yml'
       - 'qa/boot-installer-gui.py'
       - 'qa/check-installer-gui-live.sh'
+      - 'qa/patch-live-installer-r4.py'
 permissions:
   contents: read
   actions: read
@@ -23,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Validate test harness
         run: |
-          python3 -m py_compile qa/boot-installer-gui.py
+          python3 -m py_compile qa/boot-installer-gui.py qa/patch-live-installer-r4.py
           bash -n qa/check-installer-gui-live.sh
       - uses: actions/download-artifact@v4
         with:
@@ -39,7 +40,7 @@ jobs:
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
           test -c /dev/kvm
           sudo chmod 0666 /dev/kvm
-      - name: Exercise real Live launcher cancellation and authorized WebUI opening
+      - name: Exercise isolated Live launcher correction and local WebUI readiness
         run: python3 qa/boot-installer-gui.py secure iso/Lumen-Beta6-ENGINEERING-x86_64.iso evidence
       - name: Verify original ISO remained unchanged
         if: always() && hashFiles('iso/SHA256SUMS') != ''
