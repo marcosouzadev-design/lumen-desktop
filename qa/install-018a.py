@@ -18,6 +18,8 @@ luks_trial = os.environ.get("LUMEN_QA_LUKS2") == "1"
 assert not luks_trial or (baked_trial and not session_trial and not mandb_trial and not mandb_product)
 luks_repeat = os.environ.get("LUMEN_QA_LUKS2_REPEAT") == "1"
 assert not luks_repeat or luks_trial
+av_online = os.environ.get("LUMEN_QA_AV_ONLINE") == "1"
+assert not av_online or (baked_trial and not session_trial and not luks_trial and not mandb_trial and not mandb_product)
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
 iso, output = sys.argv[1:]
@@ -308,6 +310,15 @@ if luks_trial:
     ks = ks.replace(anchor, crypto_checks + anchor, 1)
 
 
+if av_online:
+    av_probe = pathlib.Path(__file__).with_name("verify-installed-av-online.py").read_text()
+    compile(av_probe, "verify-installed-av-online.py", "exec")
+    anchor = "echo LUMEN_INSTALLED_QA_RC=$rc\n"
+    assert ks.count(anchor) == 1
+    ks = ks.replace(anchor, "check python3 - <<'QA_AV_PY'\n" + av_probe + "QA_AV_PY\n" + anchor, 1)
+    end = "echo LUMEN_INSTALLED_QA_END\nsync\n"
+    assert ks.count(end) == 1
+    ks = ks.replace(end, end + 'if test "$rc" -eq 0; then\n    sleep 20\n    systemctl poweroff\n    exit 0\nfi\n', 1)
 if upstream_trial:
     # Explicit graphical default; still execute noninteractive backend QA.
     ks = ks.replace("firstboot --disable\n", "firstboot --disable\nxconfig --startxonboot\n", 1)
@@ -585,6 +596,11 @@ class VM:
                 "-drive", "if=none,id=qa_media,format=raw,file=" + str(media) + ",cache=writethrough"]
         else:
             args += ["-boot", "order=c,strict=on"]
+        if av_online and phase == "installed" and not live:
+            # Outbound NAT on this disposable installed VM only. No forwarded ports.
+            i = args.index("-nic")
+            assert args[i+1] == "none"
+            args[i+1] = "user,model=virtio-net-pci"
         (out / (phase + "-command.txt")).write_text(" ".join(args) + "\n")
         self.p = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)
         self.s = socket.socket(socket.AF_UNIX)
@@ -718,7 +734,7 @@ try:
     baseline_ok = False
     boot_ids = []
     crypto_ids = []
-    phases = ("installed", "installed-second") if luks_repeat else ("installed", "installed-repair")
+    phases = ("installed", "installed-second") if (luks_repeat or av_online) else ("installed", "installed-repair")
     for phase in phases:
         vm = VM(phase, False)
         if luks_trial:
@@ -732,7 +748,7 @@ try:
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + (1100 if av_online else 600)
         report = ""
         while time.monotonic() < deadline:
             report = vm.read_serial()
@@ -784,6 +800,22 @@ try:
                     continue
                 assert len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
                 print("QA_LUKS2_TWO_COLD_BOOTS=pass", flush=True)
+            if av_online:
+                ids = re.findall(r"^QA_AV_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
+                digests = re.findall(r"^QA_AV_DB_SET_SHA256=([0-9a-f]{64})$", report, re.M)
+                assert len(ids) == len(digests) == 1
+                boot_ids.extend(ids)
+                crypto_ids.extend(digests)
+                expected = "online-update" if phase == "installed" else "offline-persistence"
+                assert "QA_AV_INSTALLED=" + expected + ":pass" in report.splitlines()
+                vm.p.wait(timeout=120)
+                assert vm.p.returncode == 0
+                vm.close()
+                vm = None
+                if phase == "installed":
+                    continue
+                assert len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
+                print("QA_AV_ONLINE_OFFLINE_TWO_BOOTS=pass", flush=True)
             break
         if strict_trial:
             raise RuntimeError("Installer first boot NOT APPROVED; no recovery attempted")
@@ -804,6 +836,9 @@ try:
     if luks_repeat:
         assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
         (out / "status.txt").write_text("PASS: Beta5 encrypted root, persistence, maintenance and two orderly cold boots; interactive GUI and online QA not approved\n")
+    elif av_online:
+        assert len(boot_ids) == 2 and len(set(boot_ids)) == 2 and len(set(crypto_ids)) == 1
+        (out / "status.txt").write_text("PASS: installed managed ClamAV update and offline signature persistence; interactive authorization not approved\n")
     else:
         (out / "status.txt").write_text("PASS: isolated Secure Boot installation backend and cold boot; GUI authorization and online QA not approved\n")
 except Exception as e:
