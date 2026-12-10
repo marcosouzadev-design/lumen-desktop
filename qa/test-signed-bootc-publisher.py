@@ -6,6 +6,10 @@ assert (root/"ready").is_file()
 port=int((root/"port").read_text())
 assert 1024 <= port <= 65535
 host=f"127.0.0.1:{port}"
+client_certs=root/"client-certs"
+assert sorted(p.name for p in client_certs.iterdir())==["ca.crt"]
+assert (client_certs/"ca.crt").read_bytes()==(root/"ca.crt").read_bytes()
+print("QA_TLS_CLIENT_CA_ONLY=pass",flush=True)
 repo=host+"/lumen/updates"
 guest="10.0.2.100:5000/lumen/updates:stable"
 def run(*args, check=True):
@@ -51,11 +55,11 @@ strict.write_text(json.dumps({"default":[{"type":"reject"}],"transports":{"docke
 def copy(policy, source, dest, *extra):
     return run("skopeo","--policy",policy,"--registries.d",root/"registries.d","copy",*extra,source,dest,check=False)
 def push(phase, tag):
-    p=copy(publish,fixture(root,phase),"docker://"+repo+":"+tag,"--dest-tls-verify=true","--dest-cert-dir",root,"--dest-no-creds","--format","v2s2")
+    p=copy(publish,fixture(root,phase),"docker://"+repo+":"+tag,"--dest-tls-verify=true","--dest-cert-dir",client_certs,"--dest-no-creds","--format","v2s2")
     assert p.returncode==0
 def pull(name, accepted):
     target=root/("pulled-"+name)
-    p=copy(strict,"docker://"+repo+":stable","dir:"+str(target),"--src-tls-verify=true","--src-cert-dir",root,"--src-no-creds")
+    p=copy(strict,"docker://"+repo+":stable","dir:"+str(target),"--src-tls-verify=true","--src-cert-dir",client_certs,"--src-no-creds")
     if accepted:
         assert p.returncode==0 and (target/"manifest.json").is_file()
         return hashlib.sha256((target/"manifest.json").read_bytes()).hexdigest()
@@ -63,6 +67,7 @@ def pull(name, accepted):
     assert not (target/"manifest.json").exists()
 push("unsigned","stable")
 pull("unsigned",False)
+print("QA_PREFLIGHT_UNSIGNED=blocked",flush=True)
 digests=[]
 for phase in ("a","b"):
     push("fixture-"+phase,"request-"+phase)
@@ -71,5 +76,6 @@ for phase in ("a","b"):
         time.sleep(1)
     else: raise RuntimeError("Publisher did not complete phase "+phase)
     digests.append(pull(phase,True))
+    print("QA_PREFLIGHT_SIGNED="+phase+":pass",flush=True)
 assert digests[0]!=digests[1]
 print("QA_SIGNED_PUBLISHER_PREFLIGHT=pass",flush=True)

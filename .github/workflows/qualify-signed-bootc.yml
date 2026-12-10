@@ -61,7 +61,10 @@ jobs:
             sleep 1
           done
           test -f "$LUMEN_QA_SIGNED_FIXTURE/ready"
-          python3 qa/test-signed-bootc-publisher.py "$LUMEN_QA_SIGNED_FIXTURE" | tee evidence/preflight/result.log
+          if ! python3 qa/test-signed-bootc-publisher.py "$LUMEN_QA_SIGNED_FIXTURE" | tee evidence/preflight/result.log; then
+            tail -n 100 evidence/preflight/publisher.log evidence/preflight/registry.log || true
+            exit 1
+          fi
           grep -Fx 'QA_SIGNED_PUBLISHER_PREFLIGHT=pass' evidence/preflight/result.log
       - uses: actions/download-artifact@v4
         with:

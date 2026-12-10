@@ -7,6 +7,8 @@ root.chmod(0o700)
 guest="10.0.2.100:5000"
 repo="lumen/updates"
 ca=root/"ca.crt"
+client_certs=root/"client-certs"
+client_certs.mkdir(mode=0o700)
 def run(*args, timeout=120):
     subprocess.run([str(x) for x in args], check=True, timeout=timeout)
 def stop(*_):
@@ -15,6 +17,10 @@ signal.signal(signal.SIGTERM, stop)
 run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-keyout",root/"tls.key","-out",ca,
     "-subj","/CN=Lumen disposable VM QA","-addext","subjectAltName=IP:127.0.0.1,IP:10.0.2.100","-addext","basicConstraints=critical,CA:TRUE")
 (root/"tls.key").chmod(0o600)
+# Skopeo interprets every *.key in its cert-dir as a client TLS key.
+# Only public CA material belongs in the client directory.
+(client_certs/"ca.crt").write_bytes(ca.read_bytes())
+assert sorted(p.name for p in client_certs.iterdir())==["ca.crt"]
 pw=root/"trusted.pass"
 pw.write_text(secrets.token_hex(32)+"\n")
 pw.chmod(0o600)
@@ -63,7 +69,7 @@ with (out/"registry.log").open("w") as log:
                 time.sleep(1)
             else: raise RuntimeError("No QA publication request: "+phase)
             run("skopeo","--policy",policy,"--registries.d",regs,"copy","--preserve-digests",
-                "--src-tls-verify=true","--dest-tls-verify=true","--src-cert-dir",root,"--dest-cert-dir",root,
+                "--src-tls-verify=true","--dest-tls-verify=true","--src-cert-dir",client_certs,"--dest-cert-dir",client_certs,
                 "--src-no-creds","--dest-no-creds","--sign-by-sigstore-private-key",root/"trusted.private",
                 "--sign-passphrase-file",pw,"--sign-identity",guest+"/"+repo+":stable",
                 "docker://"+host+"/"+repo+":request-"+phase,"docker://"+host+"/"+repo+":stable",timeout=900)
