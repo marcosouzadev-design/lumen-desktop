@@ -1,0 +1,87 @@
+name: Lumen Desktop - Beta 4 deferred manual index trial
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-beta4-deferred-mandb.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-beta4-mandb
+  cancel-in-progress: false
+jobs:
+  installed-secure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-mandb-deferred.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          # Prevent reintroducing competing shutdown requests.
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          assert installer.rstrip().endswith("exit 0")
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Beta4-ENGINEERING-x86_64
+          run-id: 48432142412
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Qualify deferred manual index task and measure boot with security gates
+        env:
+          LUMEN_QA_BAKED_INSTALLER: '1'
+          LUMEN_QA_INSTALLED_SESSION: '1'
+          LUMEN_QA_IDLE_PROFILE: '1'
+          LUMEN_QA_DEFER_MANDB: '1'
+        run: python3 qa/install-018a.py iso/Lumen-Beta4-ENGINEERING-x86_64.iso evidence
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-Beta4-deferred-mandb-evidence
+          path: |
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7

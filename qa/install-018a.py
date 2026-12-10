@@ -10,6 +10,8 @@ session_trial = os.environ.get("LUMEN_QA_INSTALLED_SESSION") == "1"
 assert not session_trial or baked_trial
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
+mandb_trial = os.environ.get("LUMEN_QA_DEFER_MANDB") == "1"
+assert not mandb_trial or profile_trial
 iso, output = sys.argv[1:]
 iso = str(pathlib.Path(iso).resolve(strict=True))
 out = pathlib.Path(output).resolve()
@@ -298,6 +300,14 @@ if session_trial:
         anchor = '    check pgrep -u "$uid" -x plasmashell\n'
         assert session_probe.count(anchor) == 1
         session_probe = session_probe.replace(anchor, "    check python3 /etc/lumen-qa/profile-idle.py\n" + anchor, 1)
+    if mandb_trial:
+        deferred = pathlib.Path(__file__).with_name("mandb-deferred-trial.py").read_text()
+        compile(deferred, "mandb-deferred-trial.py", "exec")
+        post_fixture += "\ncat > /etc/lumen-qa/mandb-defer.py <<'QA_MANDB_PY'\n" + deferred + "QA_MANDB_PY\n"
+        post_fixture += "python3 /etc/lumen-qa/mandb-defer.py configure\n"
+        anchor = '    check python3 /etc/lumen-qa/profile-idle.py\n'
+        assert session_probe.count(anchor) == 1
+        session_probe = session_probe.replace(anchor, "    check python3 /etc/lumen-qa/mandb-defer.py verify\n" + anchor, 1)
     # Exercise exactly the same KConfig writes and reads in Live, on a temporary
     # file, BEFORE partitioning or installing. Do not touch Live login settings.
     start = post_fixture.index("command -v kwriteconfig6\n")

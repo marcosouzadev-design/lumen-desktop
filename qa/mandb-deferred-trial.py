@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""QA-only trial: run the unchanged vendor manual index task after boot."""
+import configparser
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
+
+SERVICE = "fedora-atomic-desktop-mandb-update.service"
+TIMER = "lumen-qa-deferred-mandb.timer"
+TIMER_TEXT = """[Unit]
+Description=QA only: defer Fedora manual index maintenance
+ConditionKernelCommandLine=!rd.live.image
+
+[Timer]
+OnBootSec=60s
+AccuracySec=1s
+Unit=fedora-atomic-desktop-mandb-update.service
+
+[Install]
+WantedBy=timers.target
+"""
+
+def vendor(root):
+    path = root / "usr/lib/systemd/system" / SERVICE
+    assert path.is_file() and not path.is_symlink(), path
+    c = configparser.ConfigParser(interpolation=None)
+    c.read_string(path.read_text())
+    assert c["Service"]["Type"] == "oneshot"
+    assert c["Service"]["RemainAfterExit"] == "yes"
+    assert c["Service"]["ExecStart"] == "mandb -q"
+    assert c["Install"]["WantedBy"] == "multi-user.target"
+    assert c["Unit"]["ConditionPathIsReadWrite"] == "/var"
+    assert c["Unit"]["ConditionPathIsMountPoint"] == "/sysroot"
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def ctl(root, *args, check=True):
+    return subprocess.run(["systemctl", "--root=" + str(root), *args],
+                          text=True, capture_output=True, check=check)
+
+def configure(root):
+    digest = vendor(root)
+    qa = root / "etc/lumen-qa"
+    assert (qa / "first-boot.sh").is_file()
+    unit = root / "etc/systemd/system" / TIMER
+    assert not unit.exists() and not unit.is_symlink()
+    assert ctl(root, "is-enabled", SERVICE).stdout.strip() == "enabled"
+    # No mask, no replacement of vendor executable or service. Move activation
+    # only; the same service runs once per boot through the timer.
+    ctl(root, "disable", SERVICE)
+    assert ctl(root, "is-enabled", SERVICE, check=False).stdout.strip() == "disabled"
+    unit.write_text(TIMER_TEXT)
+    unit.chmod(0o644)
+    ctl(root, "enable", TIMER)
+    assert ctl(root, "is-enabled", TIMER).stdout.strip() == "enabled"
+    assert vendor(root) == digest
+    (qa / "mandb-vendor.sha256").write_text(digest + "\n")
+    print("QA_MANDB_DEFER_CONFIG=pass", flush=True)
+
+def verify():
+    root = pathlib.Path("/")
+    assert os.geteuid() == 0
+    assert (root / "etc/lumen-qa/session-fixture-ready").is_file()
+    assert "rd.live.image" not in pathlib.Path("/proc/cmdline").read_text().split()
+    assert vendor(root) == (root / "etc/lumen-qa/mandb-vendor.sha256").read_text().strip()
+    def show(unit, prop):
+        return subprocess.check_output(["systemctl", "show", unit, "-p", prop, "--value"], text=True).strip()
+    assert subprocess.check_output(["systemctl", "is-enabled", TIMER], text=True).strip() == "enabled"
+    assert subprocess.run(["systemctl", "is-enabled", SERVICE], capture_output=True, text=True).stdout.strip() == "disabled"
+    assert "multi-user.target" not in show(SERVICE, "Before").split()
+    assert "graphical.target" not in show(SERVICE, "Before").split()
+    assert show(TIMER, "LastTriggerUSecMonotonic").isdigit()
+    assert int(show(TIMER, "LastTriggerUSecMonotonic")) > 0
+    assert show(SERVICE, "Result") == "success"
+    assert show(SERVICE, "ActiveState") == "active" and show(SERVICE, "SubState") == "exited"
+    assert show(SERVICE, "ExecMainStatus") == "0"
+    graphical = int(show("graphical.target", "ActiveEnterTimestampMonotonic"))
+    start = int(show(SERVICE, "ExecMainStartTimestampMonotonic"))
+    assert 0 < graphical < start, (graphical, start)
+    print(f"QA_MANDB_GRAPHICAL_US={graphical}", flush=True)
+    print(f"QA_MANDB_START_US={start}", flush=True)
+    subprocess.run(["whatis", "man"], check=True, timeout=20)
+    print("QA_MANDB_DEFER_RUNTIME=pass", flush=True)
+
+if __name__ == "__main__":
+    assert os.geteuid() == 0
+    assert len(sys.argv) == 2
+    if sys.argv[1] == "configure":
+        # This entry point is only embedded in the private Kickstart post.
+        assert (pathlib.Path("/etc/lumen-qa/first-boot.sh")).is_file()
+        assert "rd.live.image" in pathlib.Path("/proc/cmdline").read_text().split()
+        configure(pathlib.Path("/"))
+        subprocess.run(["restorecon", "-v", "/etc/systemd/system/" + TIMER,
+                        "/etc/lumen-qa/mandb-vendor.sha256"], check=True)
+    elif sys.argv[1] == "verify":
+        verify()
+    else:
+        raise SystemExit("Unknown QA operation")
