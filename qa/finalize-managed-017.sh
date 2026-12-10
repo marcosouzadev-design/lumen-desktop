@@ -58,6 +58,11 @@ sudo podman run --rm --privileged --security-opt label=disable \
     if grep -Ei "would relabel|would reset|conflicting specifications" /tmp/verify.txt; then exit 1; fi
   ' 2>&1 | tee reports/full-relabel.txt
 bash "$(dirname "$(realpath "$0")")/relabel-live-root.sh" "$root"
+# RC1: integrate the exact R6-tested change in the same finalization pass.
+# No changes to the installed payload or guest authorization policy.
+if [[ "${LUMEN_RC1_GUI:-0}" == 1 ]]; then
+  sudo python3 "$(dirname "$(realpath "$0")")/patch-live-installer-r4.py" "$root" 2>&1 | tee reports/rc1-gui-patch.txt
+fi
 protected_hash "$root" > reports/protected-stores-after.sha256
 cmp reports/protected-stores-before.sha256 reports/protected-stores-after.sha256
 # Recompress preserving xattrs, owner IDs, modes and remaining hardlinks.
@@ -137,6 +142,20 @@ with open(root+"/etc/systemd/system/mcelog.service.d/90-lumen-cpu-support.conf")
     assert f.read() == "[Service]\nExecCondition=/usr/sbin/mcelog --is-cpu-supported\n"
 print("PASS: critical SELinux labels, bootupd guard and mcelog CPU condition persisted in SquashFS")
 PY
+if [[ "${LUMEN_RC1_GUI:-0}" == 1 ]]; then
+  sudo grep -Fx 'exec liveinst --kickstart=/usr/share/anaconda/interactive-defaults.ks' "$work/verify/usr/bin/lumen-install"
+  sudo grep -F 'test "$current" = Enforcing || exit 1' "$work/verify/usr/bin/liveinst"
+  sudo python3 - "$work/verify" <<'PY'
+import pathlib, os, sys
+root=pathlib.Path(sys.argv[1])
+for name in ("lumen-install","liveinst"):
+    p=root/"usr/bin"/name
+    assert p.is_file() and p.stat().st_uid==0 and p.stat().st_mode & 0o111
+    assert os.getxattr(p,"security.selinux").decode().split(":")[2]=="bin_t", name
+assert (root/"usr/bin/liveinst").samefile(root/"usr/sbin/liveinst") or (root/"usr/bin/liveinst").read_bytes()==(root/"usr/sbin/liveinst").read_bytes()
+print("RC1_GUI_COMPRESSED=pass")
+PY
+fi
 protected_hash "$work/verify" > reports/protected-stores-compressed.sha256
 cmp reports/protected-stores-before.sha256 reports/protected-stores-compressed.sha256
 sudo umount "$work/verify"
