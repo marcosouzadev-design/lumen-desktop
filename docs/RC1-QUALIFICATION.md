@@ -35,3 +35,7 @@ The new GUI launch workflow uses the unchanged ISO and a disposable blank disk, 
 
 - [48628391574](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48628391574): 1,458,944 KiB idle, 14.941 s boot; only 12,056 KiB better than R1. Do not ship allocator/thread limits based on this result. R1 remains the more promising diagnostic configuration, not a production default.
 - [48628391737](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48628391737): R4 blocked before patch by sudo requiring authentication; installed Anaconda 45.30-1.fc45 and webui 90-1.fc45. R5 prepares a private derivative on the runner, preserving original kernel/initrd, SELinux labels and protected stores, with no guest sudo policy changes or debug shell. Full interactive installation remains unqualified.
+
+## GUI R5 path discovery
+
+- [48632585489](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48632585489): source and original ISO checksum passed. Extraction succeeded; strict candidate count rejected both usr/bin/liveinst and usr/sbin/liveinst before any launcher changes. R6 resolves canonical paths, deduplicates directory/file aliases, handles identical distinct names including hardlinks with atomic replacement, rejects divergent executables or paths escaping extracted usr, and adds regression tests before ISO download. No guest runtime or full installer approval yet.

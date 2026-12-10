@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC1 graphical installer launch qualification R5
+name: Lumen Desktop - RC1 graphical installer launch qualification R6
 on:
   workflow_dispatch:
   push:
@@ -9,6 +9,7 @@ on:
       - 'qa/check-installer-gui-live.sh'
       - 'qa/patch-live-installer-r4.py'
       - 'qa/derive-installer-gui-iso.sh'
+      - 'qa/test-live-installer-paths.py'
 permissions:
   contents: read
   actions: read
@@ -26,7 +27,9 @@ jobs:
       - name: Validate test harness
         run: |
           python3 -m py_compile qa/boot-installer-gui.py qa/patch-live-installer-r4.py
-          bash -n qa/check-installer-gui-live.sh qa/derive-installer-gui-iso.sh
+          bash -n qa/check-installer-gui-live.sh
+          bash -n qa/derive-installer-gui-iso.sh
+          python3 qa/test-live-installer-paths.py
       - uses: actions/download-artifact@v4
         with:
           name: Lumen-Beta6-ENGINEERING-x86_64
@@ -44,9 +47,9 @@ jobs:
       - name: Prepare corrected disposable Live ISO without guest sudo
         run: |
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
-          bash qa/derive-installer-gui-iso.sh iso/Lumen-Beta6-ENGINEERING-x86_64.iso derived/Lumen-GUI-R5-QA.iso
+          bash qa/derive-installer-gui-iso.sh iso/Lumen-Beta6-ENGINEERING-x86_64.iso derived/Lumen-GUI-R6-QA.iso
       - name: Exercise isolated Live launcher correction and local WebUI readiness
-        run: python3 qa/boot-installer-gui.py secure derived/Lumen-GUI-R5-QA.iso evidence
+        run: python3 qa/boot-installer-gui.py secure derived/Lumen-GUI-R6-QA.iso evidence
       - name: Verify original ISO remained unchanged
         if: always() && hashFiles('iso/SHA256SUMS') != ''
         run: cd iso && sha256sum -c SHA256SUMS

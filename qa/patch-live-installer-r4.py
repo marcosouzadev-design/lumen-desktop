@@ -34,6 +34,26 @@ def validate_ks(path):
     lines=[x.strip() for x in path.read_text().splitlines() if x.strip() and not x.lstrip().startswith("#")]
     assert len(lines)==2 and lines[0].startswith("bootc ") and "containers-storage:localhost/lumen-desktop:0.1" in lines[0] and lines[1]=="xconfig --startxonboot", lines
 
+def liveinst_paths(root):
+    """Resolve aliases inside the Live tree; retain distinct hardlink names."""
+    root=root.resolve(strict=True)
+    resolved={}
+    for name in ("usr/bin/liveinst","usr/sbin/liveinst"):
+        candidate=root/name
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        canonical=candidate.resolve(strict=True)
+        assert canonical.is_relative_to(root/"usr"), ("path escapes Live usr",name,canonical)
+        assert canonical.is_file() and not canonical.is_symlink()
+        assert canonical.stat().st_mode & 0o111, ("not executable",name)
+        print("GUI_LIVEINST_PATH",name,str(canonical.relative_to(root)),
+              canonical.stat().st_dev,canonical.stat().st_ino,flush=True)
+        resolved[canonical]=canonical
+    paths=sorted(resolved)
+    assert paths,"liveinst not found"
+    assert len({x.read_bytes() for x in paths})==1,"divergent liveinst executables; inspect before patching"
+    return paths
+
 def apply(root):
     # Host-side only: an extracted disposable Live tree, never host /.
     assert os.geteuid()==0
@@ -45,11 +65,10 @@ def apply(root):
     assert (root/"usr/share/cockpit/anaconda-webui").is_dir()
     validate_ks(root/KS.lstrip("/"))
     launcher=root/"usr/bin/lumen-install"
-    candidates=[root/p for p in ("usr/bin/liveinst","usr/sbin/liveinst")]
-    candidates=[p for p in candidates if p.is_file() and not p.is_symlink()]
-    assert len(candidates)==1, candidates
-    liveinst=candidates[0]
-    changes={launcher:launcher_source(launcher.read_text()),liveinst:liveinst_source(liveinst.read_text())}
+    candidates=liveinst_paths(root)
+    changes={launcher:launcher_source(launcher.read_text())}
+    for liveinst in candidates:
+        changes[liveinst]=liveinst_source(liveinst.read_text())
     for path,source in changes.items():
         assert path.is_file() and not path.is_symlink()
         assert path.resolve().is_relative_to(root/"usr")
@@ -70,6 +89,9 @@ def apply(root):
         assert {k:os.getxattr(tmp,k) for k in os.listxattr(tmp)}==attrs
         os.replace(tmp,path)
         print("GUI_OFFLINE_PATCH",path.relative_to(root),attrs["security.selinux"],flush=True)
+    for path in liveinst_paths(root):
+        assert path.read_text()==changes[path]
+        assert not re.search(r'\bsetenforce\s+(?:0|Permissive)\b',path.read_text())
     print("GUI_OFFLINE_LAUNCHER_TRIAL=applied",flush=True)
 
 if __name__=="__main__":

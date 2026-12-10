@@ -26,7 +26,7 @@ protected_hash() {
   sudo tar --sort=name --format=pax --pax-option='delete=atime,delete=ctime,exthdr.name=%d/PaxHeaders/%f' --numeric-owner --xattrs --xattrs-include='*' --acls --selinux -C "$p" -cf - "${stores[@]}" | sha256sum
 }
 protected_hash "$root" > evidence/protected-before.txt
-sudo python3 "$here/patch-live-installer-r4.py" "$root" | tee evidence/offline-patch.log
+sudo python3 "$here/patch-live-installer-r4.py" "$root" 2>&1 | tee evidence/offline-patch.log
 protected_hash "$root" > evidence/protected-after.txt
 cmp evidence/protected-before.txt evidence/protected-after.txt
 sudo mksquashfs "$root" "$work/repaired.squashfs" -noappend -comp zstd -b 131072 -xattrs -processors 4
