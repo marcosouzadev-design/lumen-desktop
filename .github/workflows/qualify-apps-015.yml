@@ -1,13 +1,6 @@
 name: Lumen Desktop - 0.1.5 Safe application QA
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/qualify-apps-015.yml'
-      - 'qa/boot-apps-015.py'
-      - 'qa/test-live-apps.py'
-      - 'qa/prepare-source-fixes.sh'
 permissions:
   contents: read
   actions: read

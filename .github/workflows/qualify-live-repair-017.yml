@@ -1,12 +1,6 @@
 name: Lumen Desktop - 0.1.7 Live context isolation and qualification
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/qualify-live-repair-017.yml'
-      - 'qa/finalize-managed-017.sh'
-      - 'qa/detach-live-hardlinks-017.py'
 permissions:
   contents: read
   actions: read
