@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC1 graphical installer launch qualification
+name: Lumen Desktop - RC1 graphical installer launch qualification R3
 on:
   workflow_dispatch:
   push:

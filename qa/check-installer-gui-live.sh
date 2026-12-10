@@ -79,7 +79,11 @@ for i in $(seq 1 150); do
         sync
         exit 0
     fi
-    kill -0 "$second" 2>/dev/null || { echo GUI_LAUNCH_EXITED; exit 1; }
+    if ! kill -0 "$second" 2>/dev/null; then
+        rc=0; wait "$second" || rc=$?
+        echo "GUI_LAUNCH_EXITED rc=$rc"
+        exit 1
+    fi
     sleep 1
 done
 echo GUI_WEBUI_TIMEOUT

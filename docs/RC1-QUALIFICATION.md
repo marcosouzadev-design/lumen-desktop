@@ -20,3 +20,8 @@
 | Final | Integrated RC ISO, complete regression and physical hardware tests |
 
 The new GUI launch workflow uses the unchanged ISO and a disposable blank disk, with no debug shell and no installation click. It does not qualify the full interactive install. The Beta 6 idle workflow reuses the existing PSS profiler and does not equate diagnostic completion with a target pass.
+
+## Beta 6 performance baseline and GUI R2 — 2026-12-10
+
+- [48618255861](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48618255861): kernel 0.809 s, initrd 1.501 s, userspace 8.032 s, total 10.343 s (excludes firmware and time to interactive desktop); idle median 1,735,300 KiB, RAM target not met. Real Signature layout readback passed. llvmpipe software OpenGL; plasmashell PSS ~692 MB in KiB units (691,968 KiB). The new software Qt Quick experiment modifies only the disposable QA disk and must pass the existing layout and security assertions; no product change authorized by a diagnostic result alone.
+- [48618344541](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48618344541): warning shown and cancellation passed; second dialog shown, launch exited without WebUI evidence. Screenshot 05 shows Yes already focused at 762,426 on 1280x800. R3 uses explicit QMP tablet click, verifies resolution and records exit status. Full interactive installation and visual review still open.

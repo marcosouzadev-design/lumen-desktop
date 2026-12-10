@@ -35,6 +35,11 @@ def profile():
     else:
         print("QA_WELCOME_CLOSED=already-absent", flush=True)
     time.sleep(30)
+    if pathlib.Path("/etc/lumen-qa/software-shell-trial").exists():
+        pid=int(subprocess.check_output(["pgrep","-u",str(uid),"-x","plasmashell"],text=True).strip())
+        env=(pathlib.Path("/proc")/str(pid)/"environ").read_bytes().split(b"\0")
+        assert b"QT_QUICK_BACKEND=software" in env, "QA shell environment not applied"
+        print("QA_SOFTWARE_SHELL_ENV=verified",flush=True)
     samples=[]
     for i in range(3):
         assert not welcome_running(), "Welcome restarted during measurement"
@@ -59,7 +64,9 @@ def profile():
             print(f"QA_PSS_KIB {name} {kib}",flush=True)
         if i<2:
             time.sleep(15)
-    print(f"QA_IDLE_MEDIAN_KIB={int(statistics.median(samples))}",flush=True)
+    median=int(statistics.median(samples))
+    print(f"QA_IDLE_MEDIAN_KIB={median}",flush=True)
+    print("QA_RAM_TARGET_DECIMAL_GB="+("pass" if median*1024<1000000000 else "not-met"),flush=True)
     # Read-only diagnostics after sampling: never stop or disable services.
     print("QA_PERFORMANCE_DIAGNOSTICS_BEGIN", flush=True)
     def capture(args):

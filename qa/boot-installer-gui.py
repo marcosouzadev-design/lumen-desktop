@@ -11,7 +11,7 @@ serial = out/'serial.log'
 import secrets
 sockpath = '/tmp/lumen-gui-'+secrets.token_hex(6)+'.sock'
 pathlib.Path(sockpath).unlink(missing_ok=True)
-args = ['qemu-system-x86_64','-machine','q35,smm=on','-accel','kvm','-cpu','host','-smp','4','-m','6144','-cdrom',iso,'-boot','order=d,strict=on','-nic','none','-display','none','-device','virtio-vga','-serial',f'file:{serial}','-qmp',f'unix:{sockpath},server=on,wait=off','-no-reboot','-device','qemu-xhci,id=qa_usb','-drive',f'if=none,id=qa_media,format=raw,file={out/"qa-media.img"},cache=writethrough']
+args = ['qemu-system-x86_64','-machine','q35,smm=on','-accel','kvm','-cpu','host','-smp','4','-m','6144','-cdrom',iso,'-boot','order=d,strict=on','-nic','none','-display','none','-device','virtio-vga','-serial',f'file:{serial}','-qmp',f'unix:{sockpath},server=on,wait=off','-no-reboot','-device','qemu-xhci,id=qa_usb','-device','usb-tablet,bus=qa_usb.0','-drive',f'if=none,id=qa_media,format=raw,file={out/"qa-media.img"},cache=writethrough']
 if mode != 'bios':
     root = pathlib.Path('/usr/share/OVMF')
     code = root/('OVMF_CODE_4M.secboot.fd' if mode in ('secure','uefi-disabled') else 'OVMF_CODE_4M.fd')
@@ -93,8 +93,18 @@ try:
     time.sleep(20)
     shot('05-second-confirmation')
     # Only the launch warning is accepted; no partitioning or install action.
-    key('left')
-    key('ret')
+    # R2 screenshot shows Yes at (762,426) in 1280x800, already focused.
+    # The left-arrow key changed selection; use an explicit absolute click.
+    dims=subprocess.check_output(['identify','-format','%wx%h',str(out/'05-second-confirmation.png')],text=True).strip()
+    assert dims=='1280x800', 'Unexpected resolution; review screenshot instead of guessing'
+    rpc('input-send-event',events=[
+        {'type':'abs','data':{'axis':'x','value':round(762*32767/1279)}},
+        {'type':'abs','data':{'axis':'y','value':round(426*32767/799)}}])
+    time.sleep(.4)
+    rpc('input-send-event',events=[{'type':'btn','data':{'down':True,'button':'left'}}])
+    time.sleep(.12)
+    rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
+    shot('05b-confirmation-click')
     for delay,name in [(20,'06-authorized-launch'),(40,'07-webui'),(80,'08-webui-late')]:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during GUI launch')
