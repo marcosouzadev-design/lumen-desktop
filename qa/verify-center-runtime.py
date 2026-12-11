@@ -7,14 +7,33 @@ assert "rd.live.image" not in pathlib.Path("/proc/cmdline").read_text().split()
 runtime=pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 sockets=sorted(p.name for p in runtime.glob("wayland-*") if stat.S_ISSOCK(p.stat().st_mode))
 assert len(sockets)==1,sockets
-env=dict(os.environ,QT_QPA_PLATFORM="wayland",WAYLAND_DISPLAY=sockets[0])
+# Qt may send qInfo to journald in a systemd service instead of the
+# captured stderr pipe. Keep the original strict success marker and exit gate.
+env=dict(os.environ,QT_QPA_PLATFORM="wayland",WAYLAND_DISPLAY=sockets[0],
+         QT_FORCE_STDERR_LOGGING="1",QT_LOGGING_RULES="default.info=true",
+         QT_MESSAGE_PATTERN="%{message}")
+print("QA_CENTER_WAYLAND_SOCKET="+sockets[0],flush=True)
+print("QA_CENTER_UID="+str(os.getuid()),flush=True)
 binary="/usr/bin/lumen-center-ui"
 assert os.access(binary,os.X_OK)
 desktop=pathlib.Path("/usr/share/applications/lumen-center.desktop")
 assert "Exec=/usr/bin/lumen-center-ui" in desktop.read_text().splitlines()
 p=subprocess.run([binary,"--wayland-test"],env=env,text=True,capture_output=True,timeout=45)
-print(p.stdout,p.stderr,flush=True)
-assert p.returncode==0 and "LUMEN_CENTER_WAYLAND_WINDOW=pass" in p.stderr+p.stdout
+print("QA_CENTER_WAYLAND_RC="+str(p.returncode),flush=True)
+print("QA_CENTER_STDOUT="+repr(p.stdout),flush=True)
+print("QA_CENTER_STDERR="+repr(p.stderr),flush=True)
+if p.returncode!=0 or "LUMEN_CENTER_WAYLAND_WINDOW=pass" not in p.stderr+p.stdout:
+    # Diagnostic only, never substitute offscreen or journal text for the gate.
+    for args in (["ldd",binary],
+                 ["rpm","-q","qt6-qtbase","qt6-qtbase-gui","qt6-qtwayland"],
+                 ["journalctl","--user","-b","--no-pager","-n","40","_EXE="+binary]):
+        try:
+            d=subprocess.run(args,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=15)
+            print("QA_CENTER_DIAGNOSTIC",args,d.returncode,d.stdout[-12000:],flush=True)
+        except (OSError,subprocess.TimeoutExpired) as err:
+            print("QA_CENTER_DIAGNOSTIC_UNAVAILABLE",str(err),flush=True)
+    raise AssertionError("Wayland test failed or missing captured marker; rc="+str(p.returncode))
+print("QA_CENTER_WAYLAND_CAPTURE=pass",flush=True)
 with tempfile.TemporaryDirectory(prefix="lumen-center-qa-") as td:
     root=pathlib.Path(td)
     marker=root/"report.txt"
