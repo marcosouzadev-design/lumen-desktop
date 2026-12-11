@@ -24,6 +24,8 @@ wine_trial = os.environ.get("LUMEN_QA_WINE_PE") == "1"
 assert not wine_trial or (session_trial and not vm_boot_trial and not desktop_smoke)
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
+layout_profile = os.environ.get("LUMEN_QA_LAYOUT_PROFILE") == "1"
+assert not layout_profile or (profile_trial and not appearance_trial and not center_trial and not desktop_smoke and not vm_boot_trial and not wine_trial)
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
 assert not software_shell_trial or profile_trial
 allocator_trial = os.environ.get("LUMEN_QA_ALLOCATOR_TRIAL") == "1"
@@ -480,6 +482,13 @@ if session_trial:
         anchor = '    check pgrep -u "$uid" -x plasmashell\n'
         assert session_probe.count(anchor) == 1
         session_probe = session_probe.replace(anchor, "    check python3 /etc/lumen-qa/profile-idle.py\n" + anchor, 1)
+        if layout_profile:
+            layout_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+            assert session_probe.count(layout_anchor)==1
+            session_probe=session_probe.replace(layout_anchor,
+                "    echo QA_LAYOUT_PROFILE_BEFORE_BEGIN\n    check python3 /etc/lumen-qa/profile-idle.py\n    echo QA_LAYOUT_PROFILE_BEFORE_END\n"
+                +layout_anchor+"    echo QA_LAYOUT_PROFILE_AFTER_BEGIN\n",1)
+            session_probe=session_probe.replace(anchor,"    echo QA_LAYOUT_PROFILE_AFTER_END\n"+anchor,1)
     if mandb_trial or mandb_product:
         deferred = pathlib.Path(__file__).with_name("mandb-deferred-trial.py").read_text()
         compile(deferred, "mandb-deferred-trial.py", "exec")

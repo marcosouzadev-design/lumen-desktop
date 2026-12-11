@@ -55,6 +55,22 @@ def main():
              "--nofilesystem=host:reset","--env=WINEPREFIX="+str(folder/"prefix"),
              "--env=WINEDEBUG=-all","--env=WINEDLLOVERRIDES=mscoree,mshtml=",
              "--command=wine",APP]
+        # Verify actual namespace isolation rather than trusting command-line flags.
+        # The canary contains no secrets and is deleted after the probe.
+        with tempfile.TemporaryDirectory(prefix=".lumen-sandbox-canary-",dir=home) as outside:
+            canary=pathlib.Path(outside)/"outside.txt"
+            canary.write_text("Lumen harmless sandbox boundary fixture\n")
+            assert canary.is_file()
+            hostnet=os.readlink("/proc/self/ns/net")
+            shellcmd=cmd.copy()
+            shellcmd[shellcmd.index("--command=wine")]="--command=sh"
+            isolated=run(shellcmd+["-ec",'test -f "$1"; test ! -e "$2"; test ! -e "/run/host$2"; readlink /proc/self/ns/net; echo QA_SANDBOX_FILESYSTEM=pass',"sh",str(exe),str(canary)],timeout=60)
+            nets=[line for line in isolated.splitlines() if re.fullmatch(r"net:\[\d+\]",line)]
+            assert len(nets)==1 and nets[0]!=hostnet,(hostnet,nets)
+            assert "QA_SANDBOX_FILESYSTEM=pass" in isolated.splitlines()
+            assert canary.read_text()=="Lumen harmless sandbox boundary fixture\n"
+            print("QA_SANDBOX_NETWORK_NAMESPACE=pass",flush=True)
+            print("QA_SANDBOX_HOST_CANARY=pass",flush=True)
         run(cmd+["--version"],timeout=60)
         result=run(cmd+[str(exe)],timeout=180,expect=42)
         assert MARKER in result.splitlines(),result

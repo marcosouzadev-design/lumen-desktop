@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC4 independent Windows PE via Wine Flatpak
+name: Lumen Desktop - RC4 Wine PE and sandbox boundary R2
 on:
   workflow_dispatch:
   push:
@@ -87,6 +87,8 @@ jobs:
           grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'QA_WINE_WINDOWS_PE=pass' evidence/*-report.txt
           grep -Fx 'QA_WINE_USER_FLATPAK=pass' evidence/*-report.txt
+          grep -Fx 'QA_SANDBOX_NETWORK_NAMESPACE=pass' evidence/*-report.txt
+          grep -Fx 'QA_SANDBOX_HOST_CANARY=pass' evidence/*-report.txt
           grep -Eq '^QA_WINE_COMMIT=[0-9a-f]{64}$' evidence/*-report.txt
       - name: Verify original ISO remained unchanged
         if: always() && hashFiles('iso/SHA256SUMS') != ''
@@ -94,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC4-wine-pe-evidence
+          name: Lumen-RC4-wine-sandbox-R2-evidence
           path: |
             evidence/status.txt
             evidence/qa-boot-media.txt

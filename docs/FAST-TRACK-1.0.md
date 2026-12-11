@@ -39,3 +39,5 @@ Integrated RC4 nine jobs, signed QA, native Breeze theme and Center passed. Next
 - Desktop smoke R2 passed: search, overview and unprivileged libvirt session connection. Real guest boot trial in progress upon workflow trigger; does not close Windows-specific gate. RC4 physical Live guide updated; physical and final release gates remain open.
 
 - Actual KVM transient guest passed (48847109335); Windows-specific VM still open. Next actual independent PE via Wine Flatpak on unchanged RC4. Keep scope explicit: this does not qualify Bottles integration, Proton games, or optional antivirus. RAM and variable boot target remain blockers.
+
+- Independent Wine x64 PE execution passed (48852673883). Remaining product-specific integration and antivirus still open. Run actual sandbox boundary and paired Signature layout memory characterization in parallel; no new ISO or production changes. Do not relax original performance targets.
