@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC5 integrated engineering candidate
+name: Lumen Desktop - RC5 integrated engineering candidate R2
 
 on:
   workflow_dispatch:
@@ -78,10 +78,18 @@ jobs:
           pinned=$(sudo podman image inspect --format '{{index .RepoDigests 0}}' "$base")
           [[ "$pinned" == *@sha256:* ]]
           echo "$pinned" > ../reports/base-digest.txt
+          # Validate native package discovery on the pinned base before compiling
+          # the Center or building the installed/Live payloads. Read-only mount
+          # of just the staged custom package; retain upstream KDE packages.
+          signature="$PWD/overlay/usr/share/plasma/look-and-feel/org.lumen.signature.desktop"
+          test -s "$signature/metadata.json"
+          sudo podman run --rm --network=none --entrypoint /bin/bash \
+            -v "$signature:/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:ro" \
+            "$pinned" -ec 'set -o pipefail; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-global-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-global-packages.txt; echo LUMEN_NATIVE_DEFAULT_PREFLIGHT=pass' 2>&1 | tee ../reports/signature-default-preflight.txt
           bash ../qa/build-center-fedora.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
           sudo podman build --pull=never --build-arg "BASE=$pinned" -t localhost/lumen-desktop:0.1 -f Containerfile . 2>&1 | tee ../reports/payload-build.txt
           sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
-          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'p=/usr/share/plasma/look-and-feel/org.lumen.signature.desktop; test -s "$p/metadata.json"; test -s "$p/contents/defaults"; test -s "$p/contents/layouts/org.kde.plasma.desktop-layout.js"; grep -Fx "LookAndFeelPackage=org.lumen.signature.desktop" /etc/xdg/kdeglobals; command -v kpackagetool6; kpackagetool6 --type Plasma/LookAndFeel --list | tee /tmp/lumen-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-packages.txt; echo LUMEN_NATIVE_DEFAULT_PAYLOAD=pass' | tee ../reports/signature-default-payload.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'p=/usr/share/plasma/look-and-feel/org.lumen.signature.desktop; test -s "$p/metadata.json"; test -s "$p/contents/defaults"; test -s "$p/contents/layouts/org.kde.plasma.desktop-layout.js"; grep -Fx "LookAndFeelPackage=org.lumen.signature.desktop" /etc/xdg/kdeglobals; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-packages.txt; echo LUMEN_NATIVE_DEFAULT_PAYLOAD=pass' | tee ../reports/signature-default-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-center-ui; grep -Fx "Exec=/usr/bin/lumen-center-ui" /usr/share/applications/lumen-center.desktop; ldd /usr/bin/lumen-center-ui; QT_QPA_PLATFORM=offscreen /usr/bin/lumen-center-ui --self-test; echo LUMEN_CENTER_PAYLOAD=pass' 2>&1 | tee ../reports/center-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'if command -v clamscan || command -v freshclam; then exit 1; fi; test ! -e /usr/lib/systemd/system/lumen-av-update.service; test ! -e /usr/lib/systemd/system/lumen-av-update.timer; test ! -e /usr/lib/tmpfiles.d/lumen-clamav.conf; echo LUMEN_OPTIONAL_AV_PAYLOAD=pass' | tee ../reports/optional-av-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -s /usr/share/plasma/plasma-welcome/intro-customization.desktop; test -s /usr/share/lumen/branding/lumen-mark.svg; grep -F "Lumen Desktop" /usr/share/plasma/plasma-welcome/intro-customization.desktop' | tee ../reports/onboarding-payload.txt

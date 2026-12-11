@@ -61,3 +61,5 @@ Proceed with full graphical installation on the existing RC4 in a disposable Sec
 ### RC5 integration
 
 [48889546372](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48889546372) source passed, including six native-default mock scenarios and optional AV absence. Start one RC5 engineering build from the pinned RC4 workflow, add native default staging, package presence/recognition and read-only first-login layout evidence with no manual application call, native session theme check. All nine integrated jobs retained. See RC5-ACCEPTANCE.md. Installer branding remains upstream pending a safe Live-only change; full interactive path still manual, no waiver. No AV trials or production publication. Phase A remains open.
+
+- RC5 R1 payload build completed but a user-scope package-list check failed before Live/ISO composition. Correct global discovery and run early pinned-base preflight in R2; retain actual payload and first-login gates. No candidate release or security changes.
