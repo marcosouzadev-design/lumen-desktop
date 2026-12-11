@@ -36,7 +36,8 @@ choice=$(kdialog --menu 'Lumen Center | Administração do sistema' \
     vm 'Compatibilidade | Máquinas virtuais' \
     apps 'Compatibilidade | Aplicativos Windows e jogos' \
     backup 'Armazenamento | Backup e restauração (informações)' \
-    layout 'Aparência | Aplicar Lumen Signature' || true)
+    layout 'Aparência | Aplicar Lumen Signature' \
+    appearance 'Aparência | Papéis de parede Lumen Fusion' || true)
 case "$choice" in
     settings) launch systemsettings;;
     network) report 'Interfaces de rede' nmcli -f DEVICE,TYPE,STATE,CONNECTION device status;;
@@ -77,5 +78,6 @@ case "$choice" in
     apps) launch lumen-apps;;
     backup) kdialog --msgbox 'Restic está disponível no terminal. Backup gráfico ainda não implementado. Mantenha cópia externa e teste a restauração.';;
     layout) launch lumen-layout;;
+    appearance) launch lumen-appearance;;
     *) exit 0;;
 esac

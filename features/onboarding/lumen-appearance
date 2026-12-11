@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+# Explicit wallpaper selection only; never overwrite panel layout or user theme.
+test "$(id -u)" -ne 0 || exit 2
+base=$(cd -- "$(dirname -- "$0")/../share/lumen/branding" && pwd)
+choice=$(kdialog --menu 'Lumen Fusion | Papel de parede' \
+    dark 'Aurora — azul petróleo escuro' \
+    light 'Aurora — claro' || true)
+case "$choice" in
+    dark|light) image="$base/aurora-$choice.svg";;
+    *) exit 0;;
+esac
+if [[ ! -r "$image" ]] || ! command -v plasma-apply-wallpaperimage >/dev/null; then
+    kdialog --error 'Papel de parede ou ferramenta do Plasma indisponível.'
+    exit 2
+fi
+kdialog --yesno 'Aplicar este papel de parede à sessão atual? Você poderá selecionar outro nas configurações do Plasma.' || exit 0
+if plasma-apply-wallpaperimage "$image"; then
+    kdialog --msgbox 'Solicitação enviada ao Plasma. Confira a área de trabalho.'
+else
+    kdialog --error 'Não foi possível aplicar o papel de parede.'
+    exit 1
+fi

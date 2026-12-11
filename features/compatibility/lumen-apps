@@ -7,7 +7,8 @@ choice=$(kdialog --menu 'Lumen Compatibility | Windows e jogos' \
     heroic 'Heroic — jogos compatíveis' \
     flatseal 'Flatseal — revisar permissões dos aplicativos' \
     status 'Diagnóstico dos componentes de compatibilidade' \
-    scan 'Verificar arquivo EXE ou MSI' \
+    scan 'Verificar arquivo EXE ou MSI (sem abrir)' \
+    open 'Verificar e encaminhar EXE ou MSI para compatibilidade' \
     vm 'Máquina virtual Windows (ISO e licença próprias)' || true)
 case "$choice" in
     bottles) app=com.usebottles.bottles;;
@@ -30,11 +31,25 @@ case "$choice" in
         } > "$tmp" 2>&1
         kdialog --title 'Diagnóstico de compatibilidade' --textbox "$tmp" 780 480
         exit 0;;
-    scan)
+    scan|open)
         file=$(kdialog --getopenfilename "$HOME" '*.exe *.EXE *.msi *.MSI|Executáveis Windows' || true)
         [[ -n $file ]] || exit 0
-        # Reuse existing fail-closed scanner and dispatch. No execution of selected file.
-        exec lumen-compat "$file";;
+        if [[ "$choice" == open ]]; then
+            kdialog --yesno 'Verificar e encaminhar este arquivo à ferramenta de compatibilidade? A verificação não garante que o arquivo seja seguro.' || exit 0
+            exec lumen-compat "$file"
+        fi
+        # Scan-only: do not open Bottles, Wine or the selected file.
+        tmp=$(mktemp); trap 'rm -f -- "$tmp"' EXIT
+        rc=0
+        lumen-scan "$file" > "$tmp" 2>&1 || rc=$?
+        printf '\nCódigo de retorno: %s\n' "$rc" >> "$tmp"
+        case "$rc" in
+            0) printf 'Nenhuma ameaça detectada pelo scanner; isso não garante segurança.\n' >> "$tmp";;
+            1) printf 'Ameaça detectada. Não abra o arquivo.\n' >> "$tmp";;
+            *) printf 'Verificação indisponível ou incompleta. Não abra o arquivo sem verificação.\n' >> "$tmp";;
+        esac
+        kdialog --title 'Resultado da verificação' --textbox "$tmp" 780 480 || true
+        exit "$rc";;
     vm)
         if grep -qw rd.live.image /proc/cmdline; then kdialog --error 'Configure máquinas virtuais após instalar o Lumen.'; exit 1; fi
         if ! command -v virt-manager >/dev/null; then kdialog --error 'Virt-Manager não disponível.'; exit 2; fi

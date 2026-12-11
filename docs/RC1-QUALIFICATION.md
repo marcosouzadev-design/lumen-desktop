@@ -59,3 +59,9 @@ The new GUI launch workflow uses the unchanged ISO and a disposable blank disk, 
 - [48668606369](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48668606369) passed publisher preflight and four cold boots on exact integrated RC1. Original 6f60e1cc6691, A 6dc8ea8e7e22, B f77c32f127f6, rollback A 6dc8ea8e7e22. Both unsigned attempts rejected, signed switch and upgrade accepted; enforcing SELinux, firewall, read-only root, persistent data and ISO checksum retained. [Evidence](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48668606369/artifacts/16468454567). Disposable trust only.
 - Next source refinement expands Lumen Center with explicit read-only diagnostics for networking, time, users, printers, storage, RAM and failed units, keeping existing native tools, partition guard and no direct privilege escalation. Source mocks must pass; visual and physical QA still open. No new ISO built for this source-only round.
 - Production trust prerequisites documented in PRODUCTION-UPDATES.md; no production keys or registry configured.
+
+## RC2 source refinement — appearance and scan separation
+
+- [48684673901](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48684673901) passed 13 Center scenarios and existing integrated source tests.
+- Added two original Lumen Aurora SVG wallpaper sources (petrol/dark and light), opt-in native Plasma wallpaper application through a Center entry, and six mocked application cases. Existing user layout and Fusion defaults remain unchanged. Visual/runtime review pending.
+- Compatibility Center separates scan-only (lumen-scan; propagates scanner exit status) from explicit compatibility dispatch (confirmation + lumen-compat). No automatic execution or added permissions. Nine mocked cases including scanner failures; runtime QA pending. No ISO rebuilt in this round.
