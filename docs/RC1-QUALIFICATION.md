@@ -65,3 +65,8 @@ The new GUI launch workflow uses the unchanged ISO and a disposable blank disk, 
 - [48684673901](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48684673901) passed 13 Center scenarios and existing integrated source tests.
 - Added two original Lumen Aurora SVG wallpaper sources (petrol/dark and light), opt-in native Plasma wallpaper application through a Center entry, and six mocked application cases. Existing user layout and Fusion defaults remain unchanged. Visual/runtime review pending.
 - Compatibility Center separates scan-only (lumen-scan; propagates scanner exit status) from explicit compatibility dispatch (confirmation + lumen-compat). No automatic execution or added permissions. Nine mocked cases including scanner failures; runtime QA pending. No ISO rebuilt in this round.
+
+## RC2 integrated engineering candidate
+
+- [48685231448](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48685231448): Center 13, compatibility 9, appearance 6 mocked scenarios passed, along with integrated source checks. No real appearance claim yet.
+- RC2 build reuses the qualified RC1 build structure and pinned base/builder references, includes the Center and appearance/compatibility source changes, checks the native wallpaper tool in the payload and adds real installed Plasma wallpaper readback in a disposable QA user (only decision dialogs mocked). Four firmware modes, GUI launch, installed performance, and encrypted maintenance regressions remain active. No production trust changes or final branding claim. Engineering artifacts only.
