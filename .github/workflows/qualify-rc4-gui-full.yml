@@ -1,10 +1,6 @@
 name: Lumen Desktop - RC4 interactive graphical install qualification R4
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/qualify-rc4-gui-full.yml'
 permissions:
   contents: read
   actions: read

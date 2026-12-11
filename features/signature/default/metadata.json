@@ -1,0 +1,13 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Id": "org.lumen.signature.desktop",
+    "Name": "Lumen Signature",
+    "Name[pt_BR]": "Lumen Signature",
+    "Description": "Lumen Fusion desktop defaults for Plasma",
+    "Description[pt_BR]": "Configuração inicial Lumen Fusion para Plasma",
+    "License": "GPL-3.0-or-later",
+    "Version": "1.0"
+  },
+  "X-Plasma-APIVersion": "2"
+}

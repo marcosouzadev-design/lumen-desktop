@@ -56,6 +56,8 @@ jobs:
           bash qa/prepare-installer-beta2.sh "$tmp/lumen-build"
           bash qa/prepare-signature.sh "$tmp/lumen-build"
           node qa/test-signature-layout.js "$tmp/lumen-build/overlay/usr/share/lumen/layout.js"
+          bash qa/prepare-signature-default.sh "$tmp/lumen-build"
+          node qa/test-signature-default.js "$tmp/lumen-build"
           python3 qa/test-signature-center.py "$tmp/lumen-build/overlay/usr/bin/lumen-center"
           bash qa/prepare-compat-beta3.sh "$tmp/lumen-build"
           python3 qa/test-compat-beta3.py "$tmp/lumen-build/overlay/usr/bin/lumen-apps"
