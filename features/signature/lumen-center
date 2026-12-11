@@ -15,17 +15,37 @@ launch() {
     exec "$@"
 }
 choice=$(kdialog --menu 'Lumen Center | Administração do sistema' \
-    settings 'Configurações: rede, data, usuários e impressoras' \
-    power 'Energia e bateria' files 'Gerenciador de arquivos' \
-    processes 'Processos, CPU e memória' disks 'Discos e partições' \
-    hardware 'Informações de hardware e drivers' logs 'Logs do sistema' \
-    services 'Serviços e unidades com falha (consulta)' \
-    updates 'Estado das atualizações atômicas (consulta)' \
-    security 'Diagnóstico de segurança' av 'Antivírus e assinaturas' \
-    vm 'Máquinas virtuais' apps 'Aplicativos Windows e jogos' \
-    backup 'Backup e restauração (informações)' layout 'Aplicar Lumen Signature' || true)
+    settings 'Sistema | Configurações gráficas do KDE' \
+    network 'Rede | Interfaces e conexões ativas (consulta)' \
+    datetime 'Sistema | Data, hora e sincronização (consulta)' \
+    users 'Sistema | Sessões de usuários (consulta)' \
+    printers 'Dispositivos | Impressoras e fila (consulta)' \
+    power 'Sistema | Energia e bateria' \
+    files 'Armazenamento | Gerenciador de arquivos' \
+    storage 'Armazenamento | Discos e partições (consulta)' \
+    disks 'Armazenamento | Gerenciar partições' \
+    processes 'Desempenho | Processos, CPU e memória' \
+    memory 'Desempenho | Memória e swap (consulta)' \
+    hardware 'Dispositivos | Informações de hardware e drivers' \
+    logs 'Diagnóstico | Logs do sistema' \
+    services 'Diagnóstico | Serviços do sistema (consulta)' \
+    failed 'Diagnóstico | Unidades com falha (consulta)' \
+    updates 'Segurança | Estado das atualizações atômicas (consulta)' \
+    security 'Segurança | Diagnóstico de segurança' \
+    av 'Segurança | Antivírus e assinaturas' \
+    vm 'Compatibilidade | Máquinas virtuais' \
+    apps 'Compatibilidade | Aplicativos Windows e jogos' \
+    backup 'Armazenamento | Backup e restauração (informações)' \
+    layout 'Aparência | Aplicar Lumen Signature' || true)
 case "$choice" in
     settings) launch systemsettings;;
+    network) report 'Interfaces de rede' nmcli -f DEVICE,TYPE,STATE,CONNECTION device status;;
+    datetime) report 'Data, hora e sincronização' timedatectl status;;
+    users) report 'Sessões de usuários' loginctl list-sessions --no-pager;;
+    printers) report 'Impressoras e filas' lpstat -t;;
+    storage) report 'Discos e partições — somente leitura' lsblk -o NAME,SIZE,TYPE,FSTYPE,RO,RM,MOUNTPOINTS;;
+    memory) report 'Memória e swap' free -h;;
+    failed) report 'Unidades com falha' systemctl --failed --no-pager;;
     power) launch lumen-power;;
     files) launch dolphin;;
     processes) launch plasma-systemmonitor;;

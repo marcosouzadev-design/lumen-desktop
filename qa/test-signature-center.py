@@ -17,15 +17,25 @@ with tempfile.TemporaryDirectory() as td:
 --warningyesno) exit 1;;
 esac""")
     stub("systemsettings", 'echo settings >> "$EVENTS"')
-    stub("systemctl", 'echo "service listing"')
+    stub("systemctl", 'case "$1" in --failed) echo "failed fixture";; *) echo "service listing";; esac')
+    stub("nmcli", 'test "$*" = "-f DEVICE,TYPE,STATE,CONNECTION device status" && echo "network fixture"')
+    stub("timedatectl", 'test "$*" = "status" && echo "time fixture"')
+    stub("loginctl", 'test "$*" = "list-sessions --no-pager" && echo "users fixture"')
+    stub("lpstat", 'test "$*" = "-t" && echo "printers fixture"')
+    stub("lsblk", 'test "$*" = "-o NAME,SIZE,TYPE,FSTYPE,RO,RM,MOUNTPOINTS" && echo "storage fixture"')
+    stub("free", 'test "$*" = "-h" && echo "memory fixture"')
+    stub("pkexec", 'echo forbidden >> "$EVENTS"; exit 99')
+    stub("partitionmanager", 'echo forbidden >> "$EVENTS"; exit 99')
     stub("bootc", 'echo "bootc status fixture"; exit 7')
     stub("lumen-diagnostics", 'echo "security fixture"')
     stub("sudo", 'echo forbidden >> "$EVENTS"; exit 99')
-    for choice, expected in [("settings","settings"),("services","service listing"),("updates","Código de retorno: 7"),("security","security fixture"),("","")]:
+    for choice, expected in [("settings","settings"),("services","service listing"),("updates","Código de retorno: 7"),("security","security fixture"),("network","network fixture"),("datetime","time fixture"),("users","users fixture"),("printers","printers fixture"),("storage","storage fixture"),("memory","memory fixture"),("failed","failed fixture"),("disks",""),("","")]:
         events.unlink(missing_ok=True)
         result = subprocess.run([str(app)],env=dict(os.environ,PATH=str(bin)+":"+os.environ["PATH"],CHOICE=choice,EVENTS=str(events)),capture_output=True,text=True,timeout=10)
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == 0 or (choice=="disks" and result.returncode==1), result.stderr
         output = events.read_text() if events.exists() else ""
         assert expected in output and "forbidden" not in output, (choice, output)
-        if not choice: assert not output
-print("LUMEN_CENTER_MOCK=pass (5 scenarios)")
+        if not choice or choice=="disks": assert not output
+        if choice in {"network","datetime","users","printers","storage","memory","failed"}:
+            assert "Código de retorno: 0" in output, (choice,output)
+print("LUMEN_CENTER_MOCK=pass (13 scenarios)")

@@ -1,0 +1,15 @@
+# Production update channel — release gate
+
+Status: private QA approved on integrated RC1; production publication NOT authorized or configured.
+
+## Required before activation
+
+1. Choose a permanent, project-controlled registry repository (GHCR is a candidate, not a configured channel). Restrict who can publish and protect the release branch/environment.
+2. Establish signing-key custody outside source control and CI logs. Generate and store the private key in a controlled offline or managed signing environment. Only the public key and verified fingerprint belong in the image. Document recovery and rotation, including compromised-key revocation and offline backup.
+3. Review the actual registry's TLS, attachment support and immutable digest publication. Use an exact repository identity, not a broad namespace. The existing generate-trust-policy.py provides a strict reject-by-default policy template; review its interaction with other image workflows before installing system-wide.
+4. Publish the exact candidate payload by digest, sign with the authorized key, verify from a fresh independent client, and promote the stable tag only after verification. Do not use the disposable QA key or fixture images as release assets.
+5. Build an engineering ISO that ships the reviewed public trust configuration and verified channel reference. Keep the channel inactive until the configuration is complete. Never fall back to unsigned updates.
+6. Validate initial switch, unsigned/wrong-key/wrong-repository rejection, signed upgrade, exact digest rollback and persistent user data. Repeat on encrypted installation; test rotation/revocation and interrupted updates.
+7. Preserve the last verified working version and publish checksums, release notes and recovery instructions. Physical and interactive install gates remain separate.
+
+No credentials, public key fingerprint, permanent registry URL or production signature are asserted by this document. No change to installed RC1 trust configuration is made.
