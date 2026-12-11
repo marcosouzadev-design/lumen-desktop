@@ -495,7 +495,11 @@ if session_trial:
         post_fixture += "\ncat > /etc/lumen-qa/mandb-defer.py <<'QA_MANDB_PY'\n" + deferred + "QA_MANDB_PY\n"
         if mandb_trial:
             post_fixture += "python3 /etc/lumen-qa/mandb-defer.py configure\n"
-        anchor = '    check python3 /etc/lumen-qa/profile-idle.py\n'
+        # Paired profiling invokes the same profiler twice. Complete scheduled
+        # maintenance BEFORE either sample set, using its unique phase marker.
+        # Single-profile runs preserve the original placement.
+        anchor = ('    echo QA_LAYOUT_PROFILE_BEFORE_BEGIN\n' if layout_profile
+                  else '    check python3 /etc/lumen-qa/profile-idle.py\n')
         assert session_probe.count(anchor) == 1
         verb = "verify-product" if mandb_product else "verify"
         session_probe = session_probe.replace(anchor, f"    check python3 /etc/lumen-qa/mandb-defer.py {verb}\n" + anchor, 1)

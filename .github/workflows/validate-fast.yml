@@ -22,6 +22,7 @@ jobs:
           set -euo pipefail
           python3 -m compileall -q qa
           python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-profile-composition.py
           python3 qa/test-av-user-fixture.py
           python3 qa/test-mandb-deferred.py
           python3 qa/test-graphical-timer.py
