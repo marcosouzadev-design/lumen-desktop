@@ -20,6 +20,8 @@ desktop_smoke = os.environ.get("LUMEN_QA_DESKTOP_SMOKE") == "1"
 assert not desktop_smoke or session_trial
 vm_boot_trial = os.environ.get("LUMEN_QA_VM_GUEST_BOOT") == "1"
 assert not vm_boot_trial or session_trial
+wine_trial = os.environ.get("LUMEN_QA_WINE_PE") == "1"
+assert not wine_trial or (session_trial and not vm_boot_trial and not desktop_smoke)
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -449,6 +451,22 @@ if session_trial:
         assert session_probe.count(vm_anchor)==1
         vm_command=vm_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/vm-guest.py")
         session_probe=session_probe.replace(vm_anchor,vm_anchor+vm_command,1)
+    if wine_trial:
+        import base64, hashlib
+        wine_source=pathlib.Path(__file__).with_name("verify-wine-pe.py").read_text()
+        pe=pathlib.Path(os.environ["LUMEN_QA_PE_FILE"]).read_bytes()
+        assert 0<len(pe)<=65536 and pe[:2]==b"MZ"
+        for marker,replacement in (("@@LUMEN_PE_BASE64@@",base64.b64encode(pe).decode("ascii")),
+                                   ("@@LUMEN_PE_SHA256@@",hashlib.sha256(pe).hexdigest())):
+            assert wine_source.count(marker)==1
+            wine_source=wine_source.replace(marker,replacement,1)
+        compile(wine_source,"verify-wine-pe.py","exec")
+        post_fixture += "\ncat > /etc/lumen-qa/wine-pe.py <<'QA_WINE_PY'\n" + wine_source + "QA_WINE_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/wine-pe.py\nrestorecon /etc/lumen-qa/wine-pe.py\n"
+        wine_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(wine_anchor)==1
+        wine_command=wine_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/wine-pe.py")
+        session_probe=session_probe.replace(wine_anchor,wine_anchor+wine_command,1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"
@@ -715,7 +733,7 @@ class VM:
                 "-drive", "if=none,id=qa_media,format=raw,file=" + str(media) + ",cache=writethrough"]
         else:
             args += ["-boot", "order=c,strict=on"]
-        if av_online and phase == "installed" and not live:
+        if (av_online or wine_trial) and phase == "installed" and not live:
             # Outbound NAT on this disposable installed VM only. No forwarded ports.
             i = args.index("-nic")
             assert args[i+1] == "none"
@@ -875,7 +893,7 @@ try:
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
-        deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (1100 if av_online else 600)))
+        deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (2100 if wine_trial else (1100 if av_online else 600))))
         report = ""
         desktop_captures=set()
         while time.monotonic() < deadline:
