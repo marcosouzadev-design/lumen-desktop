@@ -12,6 +12,29 @@ assert len(sockets)==1,sockets
 env=dict(os.environ,QT_QPA_PLATFORM="wayland",WAYLAND_DISPLAY=sockets[0],
          QT_FORCE_STDERR_LOGGING="1",QT_LOGGING_RULES="default.info=true",
          QT_MESSAGE_PATTERN="%{message}")
+# Restore only presentation selectors from the actual KDE session, not arbitrary
+# environment (PATH, loader configuration, credentials, etc.).
+theme_trial=os.environ.get("LUMEN_QA_CENTER_SESSION_THEME")=="1"
+if theme_trial:
+    keys={"XDG_CURRENT_DESKTOP","XDG_SESSION_DESKTOP","DESKTOP_SESSION",
+          "KDE_FULL_SESSION","KDE_SESSION_VERSION","QT_QPA_PLATFORMTHEME",
+          "QT_STYLE_OVERRIDE","XDG_CONFIG_HOME","XDG_CONFIG_DIRS","XDG_DATA_HOME","XDG_DATA_DIRS"}
+    user_manager=subprocess.run(["systemctl","--user","show-environment"],env=env,
+                                text=True,capture_output=True,timeout=10,check=True)
+    for line in user_manager.stdout.splitlines():
+        key,sep,value=line.partition("=")
+        if sep and key in keys: env[key]=value
+    pids=subprocess.check_output(["pgrep","-u",str(os.getuid()),"-x","plasmashell"],text=True).split()
+    assert len(pids)==1,pids
+    for item in pathlib.Path("/proc",pids[0],"environ").read_bytes().split(b"\0"):
+        key,sep,value=item.partition(b"=")
+        if sep and key.decode("ascii",errors="ignore") in keys:
+            env[key.decode("ascii")]=value.decode("utf-8",errors="strict")
+    assert "KDE" in env.get("XDG_CURRENT_DESKTOP","").split(":"),"Actual KDE environment not discovered"
+    for key in sorted(keys & env.keys()):
+        if key not in {"XDG_CONFIG_HOME","XDG_CONFIG_DIRS","XDG_DATA_HOME","XDG_DATA_DIRS"}:
+            print("QA_CENTER_SESSION_ENV",key,repr(env[key]),flush=True)
+    print("QA_CENTER_SESSION_ENV=pass",flush=True)
 print("QA_CENTER_WAYLAND_SOCKET="+sockets[0],flush=True)
 print("QA_CENTER_UID="+str(os.getuid()),flush=True)
 binary="/usr/bin/lumen-center-ui"
@@ -47,6 +70,13 @@ if p.returncode!=0 or "LUMEN_CENTER_WAYLAND_WINDOW=pass" not in p.stderr+p.stdou
             print("QA_CENTER_DIAGNOSTIC_UNAVAILABLE",str(err),flush=True)
     raise AssertionError("Wayland test failed or missing captured marker; rc="+str(p.returncode))
 print("QA_CENTER_WAYLAND_CAPTURE=pass",flush=True)
+if theme_trial:
+    markers=(p.stdout+"\n"+p.stderr).splitlines()
+    style=[x.partition("=")[2].casefold() for x in markers if x.startswith("QA_CENTER_STYLE=")]
+    icons=[x.partition("=")[2].casefold() for x in markers if x.startswith("QA_CENTER_ICON_THEME=")]
+    assert len(style)==len(icons)==1,(style,icons)
+    assert style[0]=="breeze" and icons[0] in {"breeze","breeze-dark"},(style,icons)
+    print("QA_CENTER_SESSION_THEME=pass",flush=True)
 with tempfile.TemporaryDirectory(prefix="lumen-center-qa-") as td:
     root=pathlib.Path(td)
     marker=root/"report.txt"

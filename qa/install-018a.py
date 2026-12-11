@@ -14,6 +14,8 @@ center_trial = os.environ.get("LUMEN_QA_CENTER_UI") == "1"
 assert not center_trial or session_trial
 center_preview = os.environ.get("LUMEN_QA_CENTER_PREVIEW") == "1"
 assert not center_preview or center_trial
+center_session_theme = os.environ.get("LUMEN_QA_CENTER_SESSION_THEME") == "1"
+assert not center_session_theme or center_preview
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -420,6 +422,8 @@ if session_trial:
         center_command = center_anchor.replace("session-test.py","center.py")
         if center_preview:
             center_command = center_command.replace("env USER=lumenqa","env LUMEN_QA_CENTER_PREVIEW=1 USER=lumenqa")
+        if center_session_theme:
+            center_command = center_command.replace("env ","env LUMEN_QA_CENTER_SESSION_THEME=1 ",1)
         session_probe = session_probe.replace(center_anchor, center_anchor + center_command, 1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
