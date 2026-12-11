@@ -10,6 +10,8 @@ session_trial = os.environ.get("LUMEN_QA_INSTALLED_SESSION") == "1"
 assert not session_trial or baked_trial
 appearance_trial = os.environ.get("LUMEN_QA_APPEARANCE") == "1"
 assert not appearance_trial or session_trial
+center_trial = os.environ.get("LUMEN_QA_CENTER_UI") == "1"
+assert not center_trial or session_trial
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -406,6 +408,14 @@ if session_trial:
         appearance_anchor = '    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
         assert session_probe.count(appearance_anchor)==1
         session_probe = session_probe.replace(appearance_anchor, appearance_anchor + appearance_anchor.replace("session-test.py","appearance.py"), 1)
+    if center_trial:
+        center = pathlib.Path(__file__).with_name("verify-center-runtime.py").read_text()
+        compile(center, "verify-center-runtime.py", "exec")
+        post_fixture += "\ncat > /etc/lumen-qa/center.py <<'QA_CENTER_PY'\n" + center + "QA_CENTER_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/center.py\nrestorecon /etc/lumen-qa/center.py\n"
+        center_anchor = '    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(center_anchor)==1
+        session_probe = session_probe.replace(center_anchor, center_anchor + center_anchor.replace("session-test.py","center.py"), 1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"

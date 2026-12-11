@@ -18,6 +18,10 @@
 #include <QSizePolicy>
 #include <QFileInfo>
 #include <QDebug>
+#include <QWindow>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QPixmap>
 #include <unistd.h>
 
 struct Entry { QString id, group, title, description, icon; };
@@ -128,7 +132,9 @@ public:
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     app.setApplicationName("Lumen Center");
-    const bool selfTest=app.arguments()==QStringList{app.arguments().first(),"--self-test"};
+    const bool waylandTest=app.arguments()==QStringList{app.arguments().first(),"--wayland-test"};
+    const bool selfTest=waylandTest || app.arguments()==QStringList{app.arguments().first(),"--self-test"};
+    if(waylandTest && (getuid()==0 || app.platformName()!="wayland")) return 2;
     if(!selfTest && (getuid()==0 || app.arguments().size()!=1)) return 2;
     Center window(selfTest);
     if(selfTest) {
@@ -144,6 +150,20 @@ int main(int argc,char **argv) {
         window.choose(8,"aurora"); if(window.visibleActions!=QStringList{"appearance"}) return 1;
         window.choose(0,""); if(window.visibleActions.size()!=23) return 1;
         qInfo("LUMEN_CENTER_NATIVE_UI=pass (23 actions, categories, search, safe click)");
+        if(waylandTest) {
+            window.show();
+            QElapsedTimer timer; timer.start();
+            while((!window.windowHandle() || !window.windowHandle()->isExposed()) && timer.elapsed()<12000) {
+                app.processEvents();
+                QThread::msleep(50);
+            }
+            if(!window.windowHandle() || !window.windowHandle()->isExposed()) return 1;
+            app.processEvents();
+            const auto preview=window.grab();
+            if(preview.isNull() || preview.width()<680 || preview.height()<450) return 1;
+            qInfo("LUMEN_CENTER_WAYLAND_WINDOW=pass");
+            window.close();
+        }
         return 0;
     }
     window.show();

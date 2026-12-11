@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lumen Center
+Comment=System administration and diagnostics
+Comment[pt_BR]=Administração e diagnóstico do sistema
+Exec=/usr/bin/lumen-center-ui
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
