@@ -26,10 +26,13 @@ profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 layout_profile = os.environ.get("LUMEN_QA_LAYOUT_PROFILE") == "1"
 assert not layout_profile or (profile_trial and not appearance_trial and not center_trial and not desktop_smoke and not vm_boot_trial and not wine_trial)
+layout_restart = os.environ.get("LUMEN_QA_LAYOUT_RESTART") == "1"
+assert not layout_restart or (layout_profile)
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
 assert not software_shell_trial or profile_trial
 allocator_trial = os.environ.get("LUMEN_QA_ALLOCATOR_TRIAL") == "1"
 assert not allocator_trial or software_shell_trial
+assert not layout_restart or not (software_shell_trial or allocator_trial)
 mandb_trial = os.environ.get("LUMEN_QA_DEFER_MANDB") == "1"
 assert not mandb_trial or profile_trial
 mandb_product = os.environ.get("LUMEN_QA_MANDB_PRODUCT") == "1"
@@ -489,6 +492,14 @@ if session_trial:
                 "    echo QA_LAYOUT_PROFILE_BEFORE_BEGIN\n    check python3 /etc/lumen-qa/profile-idle.py\n    echo QA_LAYOUT_PROFILE_BEFORE_END\n"
                 +layout_anchor+"    echo QA_LAYOUT_PROFILE_AFTER_BEGIN\n",1)
             session_probe=session_probe.replace(anchor,"    echo QA_LAYOUT_PROFILE_AFTER_END\n"+anchor,1)
+            if layout_restart:
+                restart_source=pathlib.Path(__file__).with_name("verify-shell-restart.py").read_text()
+                compile(restart_source,"verify-shell-restart.py","exec")
+                post_fixture += "\ncat > /etc/lumen-qa/shell-restart.py <<'QA_SHELL_RESTART_PY'\n" + restart_source + "QA_SHELL_RESTART_PY\n"
+                post_fixture += "chmod 0644 /etc/lumen-qa/shell-restart.py\nrestorecon /etc/lumen-qa/shell-restart.py\n"
+                restart_command=layout_anchor.replace("session-test.py","shell-restart.py")
+                session_probe=session_probe.replace(anchor,restart_command+
+                    "    echo QA_LAYOUT_PROFILE_RESTART_BEGIN\n    check python3 /etc/lumen-qa/profile-idle.py\n    echo QA_LAYOUT_PROFILE_RESTART_END\n"+anchor,1)
     if mandb_trial or mandb_product:
         deferred = pathlib.Path(__file__).with_name("mandb-deferred-trial.py").read_text()
         compile(deferred, "mandb-deferred-trial.py", "exec")

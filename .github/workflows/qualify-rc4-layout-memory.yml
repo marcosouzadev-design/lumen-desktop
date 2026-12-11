@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC4 controlled layout memory comparison R2
+name: Lumen Desktop - RC4 persisted layout memory comparison R3
 on:
   workflow_dispatch:
   push:
@@ -63,12 +63,13 @@ jobs:
           LUMEN_QA_INSTALLED_SESSION: "1"
           LUMEN_QA_IDLE_PROFILE: "1"
           LUMEN_QA_LAYOUT_PROFILE: "1"
+          LUMEN_QA_LAYOUT_RESTART: "1"
           LUMEN_QA_MANDB_PRODUCT: "1"
           LUMEN_QA_OPTIONAL_AV: "1"
         run: python3 qa/install-018a.py iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
-      - name: Compare memory without altering services or security
+      - name: Compare memory before and after a QA-only Plasma Shell restart
         run: |
-          python3 qa/compare-layout-memory.py evidence/installed-report.txt | tee evidence/layout-memory-comparison.txt
+          python3 qa/compare-layout-memory.py evidence/installed-report.txt --require-restart | tee evidence/layout-memory-comparison.txt
           grep -Fx 'QA_LAYOUT_MEMORY_COMPARISON=pass' evidence/layout-memory-comparison.txt
           grep -Fx 'SIGNATURE_RUNTIME=pass' evidence/installed-report.txt
       - name: Verify original ISO remained unchanged
@@ -77,7 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC4-layout-memory-R2-evidence
+          name: Lumen-RC4-layout-memory-R3-evidence
           path: |
             evidence/status.txt
             evidence/layout-memory-comparison.txt

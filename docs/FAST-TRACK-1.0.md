@@ -41,3 +41,5 @@ Integrated RC4 nine jobs, signed QA, native Breeze theme and Center passed. Next
 - Actual KVM transient guest passed (48847109335); Windows-specific VM still open. Next actual independent PE via Wine Flatpak on unchanged RC4. Keep scope explicit: this does not qualify Bottles integration, Proton games, or optional antivirus. RAM and variable boot target remain blockers.
 
 - Independent Wine x64 PE execution passed (48852673883). Remaining product-specific integration and antivirus still open. Run actual sandbox boundary and paired Signature layout memory characterization in parallel; no new ISO or production changes. Do not relax original performance targets.
+
+- Wine sandbox R2 and paired layout memory R2 passed diagnostically. Specific namespace and host-canary boundaries verified; RAM target remains unmet even before Signature. R3 measures persisted layout after QA-only shell restart to distinguish retained allocations from steady state. Physical GPU measurements remain necessary; no change to release criteria.
