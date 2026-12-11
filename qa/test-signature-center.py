@@ -38,4 +38,16 @@ esac""")
         if not choice or choice=="disks": assert not output
         if choice in {"network","datetime","users","printers","storage","memory","failed"}:
             assert "Código de retorno: 0" in output, (choice,output)
-print("LUMEN_CENTER_MOCK=pass (13 scenarios)")
+    # Native front-end delegates through a fixed action interface.
+    for action,expected in [("settings","settings"),("memory","memory fixture"),("updates","Código de retorno: 7"),("disks","")]:
+        events.unlink(missing_ok=True)
+        p=subprocess.run([str(app),"--action",action],env=dict(os.environ,PATH=str(bin)+":"+os.environ["PATH"],CHOICE="invalid",EVENTS=str(events)),capture_output=True,text=True,timeout=10)
+        assert p.returncode==0 or (action=="disks" and p.returncode==1),p.stderr
+        output=events.read_text() if events.exists() else ""
+        assert expected in output and "forbidden" not in output
+        if action=="disks": assert not output
+    for args in [("--action","sudo"),("--action","settings;sudo"),("--action",),("--action","settings","extra")]:
+        events.unlink(missing_ok=True)
+        p=subprocess.run([str(app),*args],env=dict(os.environ,PATH=str(bin)+":"+os.environ["PATH"],CHOICE="settings",EVENTS=str(events)),capture_output=True,text=True,timeout=10)
+        assert p.returncode==2 and not events.exists(),args
+print("LUMEN_CENTER_MOCK=pass (21 scenarios)")

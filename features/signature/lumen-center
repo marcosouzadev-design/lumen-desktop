@@ -14,6 +14,7 @@ launch() {
     if ! command -v "$1" >/dev/null; then kdialog --error "Recurso indisponível: $1"; exit 2; fi
     exec "$@"
 }
+if [[ $# == 0 ]]; then
 choice=$(kdialog --menu 'Lumen Center | Administração do sistema' \
     settings 'Sistema | Configurações gráficas do KDE' \
     network 'Rede | Interfaces e conexões ativas (consulta)' \
@@ -38,6 +39,16 @@ choice=$(kdialog --menu 'Lumen Center | Administração do sistema' \
     backup 'Armazenamento | Backup e restauração (informações)' \
     layout 'Aparência | Aplicar Lumen Signature' \
     appearance 'Aparência | Papéis de parede Lumen Fusion' || true)
+elif [[ $# == 2 && $1 == --action ]]; then
+    choice=$2
+    # Closed action vocabulary; never execute arguments as commands.
+    case "$choice" in
+        settings|network|datetime|users|printers|power|files|storage|disks|processes|memory|hardware|logs|services|failed|updates|security|av|vm|apps|backup|layout|appearance) ;;
+        *) exit 2;;
+    esac
+else
+    exit 2
+fi
 case "$choice" in
     settings) launch systemsettings;;
     network) report 'Interfaces de rede' nmcli -f DEVICE,TYPE,STATE,CONNECTION device status;;

@@ -1,0 +1,48 @@
+name: Lumen Desktop - native Center prototype
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'features/center-ui/**'
+      - 'features/signature/lumen-center'
+      - '.github/workflows/validate-center-ui.yml'
+permissions:
+  contents: read
+jobs:
+  qt-widgets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile native Qt6 frontend
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev cmake ninja-build
+          cmake -S features/center-ui -B build-center -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-center
+      - name: Verify action parity and offscreen interaction
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,re
+          cpp=pathlib.Path("features/center-ui/main.cpp").read_text()
+          shell=pathlib.Path("features/signature/lumen-center").read_text()
+          ui=re.findall(r'^    \{"([a-z]+)",',cpp,re.M)
+          menu=re.findall(r"^    ([a-z]+) '",shell,re.M)
+          assert len(ui)==len(set(ui))==23
+          assert set(ui)==set(menu),(set(ui)-set(menu),set(menu)-set(ui))
+          print("LUMEN_CENTER_ACTION_PARITY=pass")
+          PY
+          QT_QPA_PLATFORM=offscreen build-center/lumen-center-ui --self-test
+      - name: Record linked libraries
+        run: ldd build-center/lumen-center-ui | tee center-libraries.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-Center-prototype-diagnostics
+          path: center-libraries.txt
+          if-no-files-found: warn
