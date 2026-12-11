@@ -70,3 +70,7 @@ The new GUI launch workflow uses the unchanged ISO and a disposable blank disk, 
 
 - [48685231448](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48685231448): Center 13, compatibility 9, appearance 6 mocked scenarios passed, along with integrated source checks. No real appearance claim yet.
 - RC2 build reuses the qualified RC1 build structure and pinned base/builder references, includes the Center and appearance/compatibility source changes, checks the native wallpaper tool in the payload and adds real installed Plasma wallpaper readback in a disposable QA user (only decision dialogs mocked). Four firmware modes, GUI launch, installed performance, and encrypted maintenance regressions remain active. No production trust changes or final branding claim. Engineering artifacts only.
+
+## RC2 build R1 path regression
+
+- [48686116917](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48686116917) stopped during onboarding source validation before container build. The test compared an absolute path returned by the shipped appearance helper to a relative expected path because the build passed lumen-build, while fast validation passed an absolute temporary directory. R2 canonicalizes the overlay root, requires an absolute exact expected path and the same existing file, and exercises both invocation forms in fast and build gates. No runtime result or RC2 ISO exists from R1. RC1 remains unchanged.

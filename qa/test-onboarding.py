@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import configparser, pathlib, sys, os, subprocess, tempfile, xml.etree.ElementTree as ET
-root=pathlib.Path(sys.argv[1])/"overlay"
+root=(pathlib.Path(sys.argv[1])/"overlay").resolve(strict=True)
 p=root/"usr/share/plasma/plasma-welcome/intro-customization.desktop"
 c=configparser.ConfigParser(interpolation=None)
 c.read(p,encoding="utf-8")
@@ -33,7 +33,10 @@ with tempfile.TemporaryDirectory() as td:
         result=subprocess.run([str(app)],env=env,capture_output=True,text=True,timeout=10)
         assert result.returncode==expected,(choice,result.stderr)
         if choice in {"dark","light"} and confirm=="0":
-            assert marker.read_text().strip()==str(root/f"usr/share/lumen/branding/aurora-{choice}.svg")
+            actual=pathlib.Path(marker.read_text().strip())
+            wanted=root/f"usr/share/lumen/branding/aurora-{choice}.svg"
+            assert actual.is_absolute() and actual==wanted,(str(actual),str(wanted))
+            assert actual.is_file() and actual.samefile(wanted),(str(actual),str(wanted))
         else:
             assert not marker.exists()
 print("LUMEN_APPEARANCE_SOURCE=pass (6 scenarios)")

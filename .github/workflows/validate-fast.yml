@@ -59,6 +59,9 @@ jobs:
           python3 qa/test-compat-beta3.py "$tmp/lumen-build/overlay/usr/bin/lumen-apps"
           bash qa/prepare-onboarding.sh "$tmp/lumen-build"
           python3 qa/test-onboarding.py "$tmp/lumen-build"
+          relative=$(realpath --relative-to="$PWD" "$tmp/lumen-build")
+          python3 qa/test-onboarding.py "$relative"
+          echo QA_ONBOARDING_ABSOLUTE_RELATIVE=pass
           bash qa/prepare-maintenance.sh "$tmp/lumen-build"
           python3 qa/test-maintenance-product.py "$tmp/lumen-build"
           bash qa/prepare-optional-av.sh "$tmp/lumen-build"
