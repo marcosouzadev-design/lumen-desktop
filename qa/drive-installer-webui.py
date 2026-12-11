@@ -80,14 +80,14 @@ def wait_for(predicate,label,timeout=90):
         time.sleep(2)
     print("GUI_FULL_LAST_ACCESSIBLE",label,[(role,name[:180]) for _,role,name in last if name][:100],flush=True)
     raise RuntimeError("Expected installer page not found: "+label)
-def control(items,label,roles=("push button",),prefix=False):
+def control(items,label,roles=("button","push button"),prefix=False):
     label=norm(label)
     matches=[]
     for node,role,name in items:
         if role in roles and (name==label or (prefix and name.startswith(label+" "))):
             if state(node,Atspi.StateType.ENABLED) and state(node,Atspi.StateType.SENSITIVE):
                 matches.append(node)
-    assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches))
+    assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches),[(role,name,state(node,Atspi.StateType.ENABLED),state(node,Atspi.StateType.SENSITIVE)) for node,role,name in items if name==label])
     return matches[0]
 def activate(node,label):
     action=node.get_action_iface()
@@ -98,32 +98,70 @@ def activate(node,label):
     assert len(choices)==1,(label,choices)
     assert Atspi.Action.do_action(action,choices[0]),label
     print("GUI_FULL_ACTIVATED="+label,flush=True)
+def enabled_control(items,label,roles=("button","push button")):
+    try:
+        control(items,label,roles)
+        return True
+    except AssertionError:
+        return False
 def next_page(items):
     activate(control(items,"next"),"next")
 def has(items,text):
     return norm(text) in page_text(items)
 def target_visible(items):
-    return bool(re.search(r"\b(?:vda\d*|lumenguiqa)\b",page_text(items)))
-welcome=wait_for(lambda a:has(a,"welcome") and has(a,"english (united states)"),"welcome")
+    text=page_text(items)
+    # Never accept another visible disk identity in the selected-destination
+    # or review summary. The blank QA USB must not be a destination.
+    return bool(re.search(r"\b(?:vda\d*|lumenguiqa)\b",text)) and not re.search(r"\b(?:sd[a-z]\d*|vd[b-z]\d*|nvme\d+n\d+(?:p\d+)?|mmcblk\d+(?:p\d+)?|lumenqa)\b",text)
+def heading(items,text):
+    return any(role=="heading" and norm(text) in name for _,role,name in items)
+def method_page(items):
+    # Version 90 InstallationDestination and InstallationScenario headings.
+    return heading(items,"destination") and heading(items,"how would you like to install") and target_visible(items)
+def storage_page(items):
+    return heading(items,"encryption") and has(items,"encrypt my data")
+def review_page(items):
+    return has(items,"review and install") and has(items,"erase data and install") and has(items,"installation type") and has(items,"storage") and target_visible(items) and not has(items,"configuration is incomplete")
+def checked(items,label,roles):
+    try:return state(control(items,label,roles,prefix=True),Atspi.StateType.CHECKED)
+    except AssertionError:return False
+def ready(predicate,label):
+    return wait_for(lambda a:predicate(a) and enabled_control(a,"next"),label)
+radio_roles=("radio button",)
+check_roles=("check box","checkbox")
+welcome=ready(lambda a:heading(a,"welcome") and has(a,"english (united states)"),"welcome")
 next_page(welcome)
-method=wait_for(lambda a:has(a,"installation method") and has(a,"use entire disk") and target_visible(a),"method")
-radio=control(method,"use entire disk",("radio button",),prefix=True)
+method=wait_for(lambda a:method_page(a) and has(a,"use entire disk"),"method")
+radio=control(method,"use entire disk",radio_roles,prefix=True)
 if not state(radio,Atspi.StateType.CHECKED):
     activate(radio,"use entire disk")
-    method=wait_for(lambda a:has(a,"installation method") and target_visible(a),"method-selected")
-    radio=control(method,"use entire disk",("radio button",),prefix=True)
-assert state(radio,Atspi.StateType.CHECKED),"Partition method not selected"
+method=ready(lambda a:method_page(a) and checked(a,"use entire disk",radio_roles),"method-selected")
+print("GUI_FULL_METHOD_DISPOSABLE_TARGET=pass",flush=True)
 next_page(method)
-storage=wait_for(lambda a:has(a,"storage configuration") and has(a,"encrypt my data"),"storage")
-encrypt=control(storage,"encrypt my data",("check box",),prefix=True)
+storage=ready(storage_page,"storage")
+encrypt=control(storage,"encrypt my data",check_roles,prefix=True)
 assert not state(encrypt,Atspi.StateType.CHECKED),"Unexpected encryption state"
 print("GUI_FULL_ENCRYPTION_OPTION=visible-unselected",flush=True)
 next_page(storage)
-review=wait_for(lambda a:has(a,"review and install") and has(a,"erase data and install") and target_visible(a),"review")
+review=wait_for(review_page,"review")
+guard()
+# Upstream 90 only renders this confirmation when existing partitions
+# would be destroyed. Accept only its exact documented text, if present.
+confirm_labels=("i understand that all existing data will be erased",
+                "i understand that all existing data will be erased from the selected disks")
+found=[name for _,role,name in review if role in check_roles and name in confirm_labels]
+assert len(found)<=1,found
+if found:
+    confirm=control(review,found[0],check_roles)
+    if not state(confirm,Atspi.StateType.CHECKED):
+        activate(confirm,found[0])
+    review=wait_for(lambda a:review_page(a) and checked(a,found[0],check_roles) and enabled_control(a,"erase data and install"),"review-confirmed")
+else:
+    review=wait_for(lambda a:review_page(a) and enabled_control(a,"erase data and install"),"review-ready")
 guard()
 print("GUI_FULL_REVIEW_DISPOSABLE_TARGET=pass",flush=True)
 activate(control(review,"erase data and install"),"erase data and install")
-wait_for(lambda a:has(a,"successfully installed"),"success",timeout=1800)
+wait_for(lambda a:heading(a,"successfully installed"),"success",timeout=1800)
 guard()
 print("GUI_FULL_INTERACTIVE_INSTALL=pass",flush=True)
 subprocess.run(["sync"],check=True)

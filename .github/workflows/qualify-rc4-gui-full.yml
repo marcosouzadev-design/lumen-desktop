@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC4 interactive graphical install qualification R2
+name: Lumen Desktop - RC4 interactive graphical install qualification R3
 on:
   workflow_dispatch:
   push:
@@ -47,6 +47,7 @@ jobs:
         run: |
           grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
           grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_FULL_METHOD_DISPOSABLE_TARGET=pass' evidence/full-report.txt
           grep -Fx 'GUI_FULL_REVIEW_DISPOSABLE_TARGET=pass' evidence/full-report.txt
           grep -Fx 'GUI_FULL_INTERACTIVE_INSTALL=pass' evidence/full-report.txt
           test -s evidence/12-installed-first-screen.png
@@ -58,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC4-gui-full-R2-evidence
+          name: Lumen-RC4-gui-full-R3-evidence
           path: |
             evidence/*.txt
             evidence/*.log
