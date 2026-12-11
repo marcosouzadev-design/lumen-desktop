@@ -18,6 +18,8 @@ center_session_theme = os.environ.get("LUMEN_QA_CENTER_SESSION_THEME") == "1"
 assert not center_session_theme or center_preview
 desktop_smoke = os.environ.get("LUMEN_QA_DESKTOP_SMOKE") == "1"
 assert not desktop_smoke or session_trial
+vm_boot_trial = os.environ.get("LUMEN_QA_VM_GUEST_BOOT") == "1"
+assert not vm_boot_trial or session_trial
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -438,6 +440,15 @@ if session_trial:
         # Diagnostic evidence from the root collector, even when user probe fails.
         desktop_command += '    echo QA_LIBVIRT_AVC_DIAGNOSTICS_BEGIN\n    journalctl -b --no-pager -g "avc:.*denied" -n 80 || true\n    if command -v ausearch >/dev/null; then ausearch -m AVC,USER_AVC -ts boot -i | tail -n 100 || true; fi\n    echo QA_LIBVIRT_AVC_DIAGNOSTICS_END\n'
         session_probe = session_probe.replace(desktop_anchor, desktop_anchor + desktop_command,1)
+    if vm_boot_trial:
+        vm_source=pathlib.Path(__file__).with_name("verify-vm-guest-boot.py").read_text()
+        compile(vm_source,"verify-vm-guest-boot.py","exec")
+        post_fixture += "\ncat > /etc/lumen-qa/vm-guest.py <<'QA_VM_PY'\n" + vm_source + "QA_VM_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/vm-guest.py\nrestorecon /etc/lumen-qa/vm-guest.py\n"
+        vm_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(vm_anchor)==1
+        vm_command=vm_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/vm-guest.py")
+        session_probe=session_probe.replace(vm_anchor,vm_anchor+vm_command,1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"

@@ -35,3 +35,5 @@ B: physical QA. C: functional freeze and blocker fixes. D: final acceptance. E: 
 ### RC4 consolidation checkpoint
 
 Integrated RC4 nine jobs, signed QA, native Breeze theme and Center passed. Next consolidated desktop smoke job uses the existing ISO to test KRunner, overview and local compatibility infrastructure. The remaining gaps are tracked as explicit blockers, not as inferred passes: physical gestures, default/opt-in layout behavior and global menu coverage, full interactive installer, representative Windows/Wine/Proton and Windows VM execution, actual optional AV and vendor support, RAM target, permanent update channel. Do not activate Fast Track until Phase A is accepted under the preceding criteria.
+
+- Desktop smoke R2 passed: search, overview and unprivileged libvirt session connection. Real guest boot trial in progress upon workflow trigger; does not close Windows-specific gate. RC4 physical Live guide updated; physical and final release gates remain open.
