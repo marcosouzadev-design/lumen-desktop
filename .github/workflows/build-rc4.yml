@@ -1,0 +1,433 @@
+name: Lumen Desktop - RC4 integrated engineering candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-rc4.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lumen-rc4-integrated
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Preparar ambiente e extrair fontes
+        run: |
+          set -euo pipefail
+          mkdir -p reports output
+          df -h | tee reports/disk-before.txt
+          sudo apt-get update
+          sudo apt-get install -y xorriso unzip python3-yaml
+          test -f Lumen-Desktop-0.1-kit-build.zip
+          unzip -q Lumen-Desktop-0.1-kit-build.zip
+          for script in qa/prepare-source-fixes.sh qa/finalize-managed-017.sh qa/relabel-live-root.sh; do bash -n "$script"; done
+          bash qa/prepare-source-fixes.sh lumen-build
+          bash qa/prepare-managed-av-017.sh lumen-build
+          bash qa/prepare-installed-beta.sh lumen-build
+          python3 qa/test-beta-source.py lumen-build
+          bash qa/prepare-installer-beta2.sh lumen-build
+          bash qa/prepare-signature.sh lumen-build
+          bash qa/prepare-compat-beta3.sh lumen-build
+          bash qa/prepare-onboarding.sh lumen-build
+          install -D -m 0755 qa/physical-live-diagnostics.sh lumen-build/overlay/usr/bin/lumen-live-diagnostics
+          bash -n lumen-build/overlay/usr/bin/lumen-live-diagnostics
+          python3 qa/test-onboarding.py lumen-build
+          python3 qa/test-onboarding.py "$(realpath lumen-build)"
+          echo QA_ONBOARDING_ABSOLUTE_RELATIVE=pass
+          bash qa/prepare-maintenance.sh lumen-build
+          python3 qa/test-maintenance-product.py lumen-build
+          python3 qa/test-mandb-deferred.py
+          python3 qa/test-graphical-timer.py
+          python3 qa/test-live-installer-paths.py
+          node qa/test-signature-layout.js lumen-build/overlay/usr/share/lumen/layout.js
+          python3 qa/test-signature-center.py lumen-build/overlay/usr/bin/lumen-center
+          python3 qa/test-compat-beta3.py lumen-build/overlay/usr/bin/lumen-apps
+          python3 qa/test-anaconda-upstream-qa.py
+          chmod +x lumen-build/overlay/usr/bin/lumen-* lumen-build/live/lumen-install
+          bash qa/prepare-optional-av.sh lumen-build
+          python3 qa/test-optional-av-source.py lumen-build
+          python3 lumen-build/tests/test_source.py 2>&1 | tee reports/source-tests.txt
+          sudo podman info > reports/podman-info.txt
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 64424509440
+
+      - name: Construir payload atomico e ambiente Live
+        run: |
+          set -euo pipefail
+          cd lumen-build
+          base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
+          sudo podman pull "$base" 2>&1 | tee ../reports/base-pull.txt
+          pinned=$(sudo podman image inspect --format '{{index .RepoDigests 0}}' "$base")
+          [[ "$pinned" == *@sha256:* ]]
+          echo "$pinned" > ../reports/base-digest.txt
+          bash ../qa/build-center-fedora.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
+          sudo podman build --pull=never --build-arg "BASE=$pinned" -t localhost/lumen-desktop:0.1 -f Containerfile . 2>&1 | tee ../reports/payload-build.txt
+          sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-center-ui; grep -Fx "Exec=/usr/bin/lumen-center-ui" /usr/share/applications/lumen-center.desktop; ldd /usr/bin/lumen-center-ui; QT_QPA_PLATFORM=offscreen /usr/bin/lumen-center-ui --self-test; echo LUMEN_CENTER_PAYLOAD=pass' 2>&1 | tee ../reports/center-payload.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'if command -v clamscan || command -v freshclam; then exit 1; fi; test ! -e /usr/lib/systemd/system/lumen-av-update.service; test ! -e /usr/lib/systemd/system/lumen-av-update.timer; test ! -e /usr/lib/tmpfiles.d/lumen-clamav.conf; echo LUMEN_OPTIONAL_AV_PAYLOAD=pass' | tee ../reports/optional-av-payload.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -s /usr/share/plasma/plasma-welcome/intro-customization.desktop; test -s /usr/share/lumen/branding/lumen-mark.svg; grep -F "Lumen Desktop" /usr/share/plasma/plasma-welcome/intro-customization.desktop' | tee ../reports/onboarding-payload.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-appearance; test -s /usr/share/lumen/branding/aurora-dark.svg; test -s /usr/share/lumen/branding/aurora-light.svg; command -v plasma-apply-wallpaperimage; echo LUMEN_APPEARANCE_PAYLOAD=pass' | tee ../reports/appearance-payload.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'cat /usr/lib/systemd/system/fedora-atomic-desktop-mandb-update.service; rpm -qf /usr/lib/systemd/system/fedora-atomic-desktop-mandb-update.service' > ../reports/mandb-unit.txt || echo 'mandb vendor unit path not found; see installed diagnostics' >> ../reports/mandb-unit.txt
+          sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/sbin/mcelog; grep -Fx "ExecCondition=/usr/sbin/mcelog --is-cpu-supported" /etc/systemd/system/mcelog.service.d/90-lumen-cpu-support.conf; test ! -e /etc/systemd/system/bootloader-update.service.d/90-lumen-live.conf; test ! -e /usr/bin/lumen-install' | tee ../reports/payload-guards.txt
+          sudo podman build --pull=never --cap-add SYS_ADMIN --security-opt label=disable -t localhost/lumen-live:0.1 -f Containerfile.live . 2>&1 | tee ../reports/live-build.txt
+          df -h | tee ../reports/disk-after-containers.txt
+
+      - name: Compor ISO com Image Builder
+        run: |
+          set -euo pipefail
+          builder=ghcr.io/osbuild/image-builder-cli@sha256:35cec1658da61ad93a1b2be60822008ede18dd84574220b32eaad98b44f5554d
+          sudo podman pull "$builder"
+          builder=$(sudo podman image inspect --format '{{index .RepoDigests 0}}' "$builder")
+          [[ "$builder" == *@sha256:* ]]
+          echo "$builder" > reports/builder-digest.txt
+          store=$(sudo podman info --format '{{.Store.GraphRoot}}')
+          sudo podman run --rm --privileged "$builder" version | tee reports/builder-version.txt
+          sudo podman run --rm --privileged "$builder" build --help > reports/builder-help.txt
+          grep -q -- '--bootc-installer-payload-ref' reports/builder-help.txt
+          sudo podman run --rm --privileged \
+            -v "$PWD/output:/output" \
+            -v "$store:/var/lib/containers/storage" \
+            "$builder" build --output-dir /output --with-manifest --with-sbom --with-buildlog \
+            --bootc-ref localhost/lumen-live:0.1 \
+            --bootc-installer-payload-ref localhost/lumen-desktop:0.1 \
+            --bootc-default-fs btrfs generic-iso 2>&1 | tee reports/iso-build.txt
+
+      - name: Inspecionar ISO e calcular SHA256
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" output
+          mapfile -d '' images < <(find output -type f -name '*.iso' -print0)
+          test "${#images[@]}" -eq 1
+          iso=output/Lumen-RC4-RAW-x86_64.iso
+          if [[ "${images[0]}" != "$iso" ]]; then mv -- "${images[0]}" "$iso"; fi
+          python3 lumen-build/tests/inspect_iso.py "$iso" | tee reports/iso-structure.txt
+          (cd output && sha256sum Lumen-RC4-RAW-x86_64.iso > SHA256SUMS)
+          (cd output && sha256sum -c SHA256SUMS)
+          echo 'ISO composta e inspecionada. Boot, instalacao e seguranca em runtime NAO testados.' | tee reports/status.txt
+
+      - name: Disponibilizar ISO de engenharia (nao aprovada para producao)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-RC4-RAW-x86_64
+          path: |
+            output/Lumen-RC4-RAW-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Relatorios de diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-RC4-build-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+  finalize:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-RAW-x86_64
+          path: original
+      - name: Verify newly composed ISO
+        run: cd original && sha256sum -c SHA256SUMS
+      - name: Prepare finalization tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools isomd5sum
+          bash -n qa/finalize-managed-017.sh
+          bash -n qa/relabel-live-root.sh
+          python3 qa/test-live-installer-paths.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
+      - name: Finalize Live labels and verify compressed filesystem and boot structure
+        run: LUMEN_OPTIONAL_AV=1 LUMEN_RC1_GUI=1 bash qa/finalize-managed-017.sh original/Lumen-RC4-RAW-x86_64.iso output/Lumen-RC4-ENGINEERING-x86_64.iso
+      - name: Require complete finalized ISO before upload
+        run: |
+          set -euo pipefail
+          cd output
+          test -s Lumen-RC4-ENGINEERING-x86_64.iso
+          test -s SHA256SUMS
+          test "$(stat -c %s Lumen-RC4-ENGINEERING-x86_64.iso)" -gt 1073741824
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC4-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          path: |
+            output/Lumen-RC4-ENGINEERING-x86_64.iso
+            output/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-finalize-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+  boot:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          path: iso
+      - name: Verify candidate
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-av-managed-017.py qa/test-live-apps.py qa/test-av-managed-017.py
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+      - name: Verify boot, security, MCE, apps and offline managed AV
+        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence --signature --optional-av
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-qa-${{ matrix.mode }}
+          path: |
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  installed-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/profile-installed-idle.py qa/verify-center-runtime.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          path: iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Verify installed product maintenance, idle profile and security without recovery
+        env:
+          LUMEN_QA_BAKED_INSTALLER: "1"
+          LUMEN_QA_INSTALLED_SESSION: "1"
+          LUMEN_QA_APPEARANCE: "1"
+          LUMEN_QA_CENTER_UI: "1"
+          LUMEN_QA_CENTER_PREVIEW: "1"
+          LUMEN_QA_IDLE_PROFILE: "1"
+          LUMEN_QA_MANDB_PRODUCT: "1"
+          LUMEN_QA_OPTIONAL_AV: "1"
+        run: python3 qa/install-018a.py iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
+      - name: Require real appearance evidence
+        run: |
+          grep -Fx 'QA_WALLPAPER_LIGHT=pass' evidence/*-report.txt
+          grep -Fx 'QA_WALLPAPER_DARK=pass' evidence/*-report.txt
+          grep -Fx 'QA_APPEARANCE_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_WAYLAND_CAPTURE=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_BACKEND_REAL=pass' evidence/*-report.txt
+          python3 qa/extract-center-preview.py evidence/installed-report.txt evidence/center-wayland.png
+          identify evidence/center-wayland.png
+          grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-installed-secure-evidence
+          path: |
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  gui-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          path: iso
+      - name: Verify integrated ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-installer-gui.py
+      - name: Exercise shipped graphical launcher with no disk changes
+        run: python3 qa/boot-installer-gui.py secure iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
+      - name: Require actual R6 security and loopback evidence
+        run: |
+          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
+          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
+          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
+      - name: Verify original candidate remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-gui-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  encrypted-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-graphical-timer.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          # Prevent reintroducing competing shutdown requests.
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          assert installer.rstrip().endswith("exit 0")
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          path: iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Validate shipped graphical timer across two encrypted cold boots
+        env:
+          LUMEN_QA_BAKED_INSTALLER: '1'
+          LUMEN_QA_LUKS2: '1'
+          LUMEN_QA_LUKS2_REPEAT: '1'
+          LUMEN_QA_OPTIONAL_AV: '1'
+          LUMEN_QA_LUKS2_LATE_UNLOCK: '1'
+        run: python3 qa/install-018a.py iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-luks2-evidence
+          path: |
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7

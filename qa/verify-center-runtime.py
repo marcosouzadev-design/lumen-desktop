@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Installed QA user: native Wayland window and real read-only backend dispatch."""
-import os,pathlib,stat,subprocess,tempfile
+import os,pathlib,stat,subprocess,tempfile,base64,hashlib
 assert os.getuid()!=0 and os.environ.get("USER")=="lumenqa"
 assert pathlib.Path("/etc/lumen-qa/session-fixture-ready").is_file()
 assert "rd.live.image" not in pathlib.Path("/proc/cmdline").read_text().split()
@@ -18,7 +18,20 @@ binary="/usr/bin/lumen-center-ui"
 assert os.access(binary,os.X_OK)
 desktop=pathlib.Path("/usr/share/applications/lumen-center.desktop")
 assert "Exec=/usr/bin/lumen-center-ui" in desktop.read_text().splitlines()
-p=subprocess.run([binary,"--wayland-test"],env=env,text=True,capture_output=True,timeout=45)
+capture=os.environ.get("LUMEN_QA_CENTER_PREVIEW")=="1"
+with tempfile.TemporaryDirectory(prefix="lumen-center-preview-") as preview_dir:
+    if capture:
+        env["LUMEN_QA_PREVIEW_DIR"]=preview_dir
+    p=subprocess.run([binary,"--wayland-test"],env=env,text=True,capture_output=True,timeout=45)
+    if capture and p.returncode==0:
+        preview=pathlib.Path(preview_dir)/"center-wayland.png"
+        assert preview.is_file(),"Missing real Wayland preview"
+        payload=preview.read_bytes()
+        assert 24<len(payload)<=262144 and payload.startswith(b"\x89PNG\r\n\x1a\n"),"Invalid or oversized preview"
+        print("QA_CENTER_PNG_SHA256="+hashlib.sha256(payload).hexdigest(),flush=True)
+        encoded=base64.b64encode(payload).decode("ascii")
+        for start in range(0,len(encoded),120):
+            print("QA_CENTER_PNG_PART="+encoded[start:start+120],flush=True)
 print("QA_CENTER_WAYLAND_RC="+str(p.returncode),flush=True)
 print("QA_CENTER_STDOUT="+repr(p.stdout),flush=True)
 print("QA_CENTER_STDERR="+repr(p.stderr),flush=True)

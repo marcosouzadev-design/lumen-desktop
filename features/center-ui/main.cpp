@@ -27,6 +27,8 @@
 #include <QDir>
 #include <QFont>
 #include <QPalette>
+#include <QSpacerItem>
+#include <QStyle>
 #include <unistd.h>
 
 struct Entry { QString id, group, title, description, icon; };
@@ -130,6 +132,8 @@ public:
         const QString group=selected?selected->text():groups.first();
         const bool searching=!search->text().trimmed().isEmpty();
         sectionTitle->setText(searching?"Resultados da pesquisa":group);
+        int matchCount=0;
+        for(const auto &e:entries) if(matches(e,searching?groups.first():group,search->text())) ++matchCount;
         for(const auto &e:entries) {
             if(!matches(e,searching?groups.first():group,search->text())) continue;
             const int index=visibleActions.size(); visibleActions<<e.id;
@@ -151,10 +155,14 @@ public:
                 if(!QFileInfo(backend).isExecutable() || !QProcess::startDetached(backend,{"--action",id}))
                     QMessageBox::warning(this,"Lumen Center","Ferramenta indisponível.");
             });
-            cards->addWidget(card,index/2,index%2);
+            card->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Maximum);
+            cards->addWidget(card,index/2,index%2,1,matchCount==1?2:1,Qt::AlignTop);
         }
-        count->setText(QString::number(visibleActions.size())+" ferramentas");
+        count->setText(QString::number(visibleActions.size())+(visibleActions.size()==1?" ferramenta":" ferramentas"));
         if(visibleActions.isEmpty()) cards->addWidget(new QLabel("Nenhuma ferramenta encontrada."),0,0,1,2);
+        // The remaining viewport height belongs to a spacer, not to tool cards.
+        cards->addItem(new QSpacerItem(0,0,QSizePolicy::Minimum,QSizePolicy::Expanding),
+                       qMax(1,(int(visibleActions.size())+1)/2),0,1,2);
     }
     QString lastTestAction;
 };
@@ -206,6 +214,13 @@ int main(int argc,char **argv) {
             app.processEvents();
             const auto preview=window.grab();
             if(preview.isNull() || preview.width()<680 || preview.height()<450) return 1;
+            if(!previewDir.isEmpty()) {
+                QDir dir(previewDir);
+                if(!dir.exists() || !preview.save(dir.filePath("center-wayland.png"))) return 1;
+                qInfo("LUMEN_CENTER_WAYLAND_PREVIEW=pass");
+            }
+            qInfo().noquote()<<"QA_CENTER_STYLE="+app.style()->objectName();
+            qInfo().noquote()<<"QA_CENTER_ICON_THEME="+QIcon::themeName();
             qInfo("LUMEN_CENTER_WAYLAND_WINDOW=pass");
             window.close();
         }

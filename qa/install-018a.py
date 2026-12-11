@@ -12,6 +12,8 @@ appearance_trial = os.environ.get("LUMEN_QA_APPEARANCE") == "1"
 assert not appearance_trial or session_trial
 center_trial = os.environ.get("LUMEN_QA_CENTER_UI") == "1"
 assert not center_trial or session_trial
+center_preview = os.environ.get("LUMEN_QA_CENTER_PREVIEW") == "1"
+assert not center_preview or center_trial
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -415,7 +417,10 @@ if session_trial:
         post_fixture += "chmod 0644 /etc/lumen-qa/center.py\nrestorecon /etc/lumen-qa/center.py\n"
         center_anchor = '    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
         assert session_probe.count(center_anchor)==1
-        session_probe = session_probe.replace(center_anchor, center_anchor + center_anchor.replace("session-test.py","center.py"), 1)
+        center_command = center_anchor.replace("session-test.py","center.py")
+        if center_preview:
+            center_command = center_command.replace("env USER=lumenqa","env LUMEN_QA_CENTER_PREVIEW=1 USER=lumenqa")
+        session_probe = session_probe.replace(center_anchor, center_anchor + center_command, 1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"
@@ -868,7 +873,9 @@ try:
             raise RuntimeError(phase + ": installed-system evidence missing")
         report = report.split("LUMEN_INSTALLED_QA_BEGIN", 1)[1].split("LUMEN_INSTALLED_QA_END", 1)[0]
         (out / (phase + "-report.txt")).write_text(report)
-        print("=== " + phase + " ===\n" + report, flush=True)
+        # The report retains the bounded PNG transfer; omit encoded lines from console.
+        console_report="\n".join(line for line in report.splitlines() if not line.startswith("QA_CENTER_PNG_PART="))
+        print("=== " + phase + " ===\n" + console_report, flush=True)
         passed = "LUMEN_INSTALLED_QA_RC=0" in report.splitlines() and not any(x.startswith("FAIL ") for x in report.splitlines())
         if phase == "installed-repair":
             if passed:
