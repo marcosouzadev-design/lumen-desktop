@@ -22,10 +22,12 @@ vm_boot_trial = os.environ.get("LUMEN_QA_VM_GUEST_BOOT") == "1"
 assert not vm_boot_trial or session_trial
 wine_trial = os.environ.get("LUMEN_QA_WINE_PE") == "1"
 assert not wine_trial or (session_trial and not vm_boot_trial and not desktop_smoke)
+clamav_trial = os.environ.get("LUMEN_QA_CLAMAV_CONTAINER") == "1"
+assert not clamav_trial or (session_trial and not wine_trial and not vm_boot_trial and not desktop_smoke)
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 layout_profile = os.environ.get("LUMEN_QA_LAYOUT_PROFILE") == "1"
-assert not layout_profile or (profile_trial and not appearance_trial and not center_trial and not desktop_smoke and not vm_boot_trial and not wine_trial)
+assert not layout_profile or (profile_trial and not appearance_trial and not center_trial and not desktop_smoke and not vm_boot_trial and not wine_trial and not clamav_trial)
 layout_restart = os.environ.get("LUMEN_QA_LAYOUT_RESTART") == "1"
 assert not layout_restart or (layout_profile)
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -472,6 +474,15 @@ if session_trial:
         assert session_probe.count(wine_anchor)==1
         wine_command=wine_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/wine-pe.py")
         session_probe=session_probe.replace(wine_anchor,wine_anchor+wine_command,1)
+    if clamav_trial:
+        clamav_source=pathlib.Path(__file__).with_name("verify-clamav-container.py").read_text()
+        compile(clamav_source,"verify-clamav-container.py","exec")
+        post_fixture += "\ncat > /etc/lumen-qa/clamav-container.py <<'QA_CLAMAV_PY'\n" + clamav_source + "QA_CLAMAV_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/clamav-container.py\nrestorecon /etc/lumen-qa/clamav-container.py\n"
+        clamav_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(clamav_anchor)==1
+        clamav_command=clamav_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/clamav-container.py")
+        session_probe=session_probe.replace(clamav_anchor,clamav_anchor+clamav_command,1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"
@@ -757,7 +768,7 @@ class VM:
                 "-drive", "if=none,id=qa_media,format=raw,file=" + str(media) + ",cache=writethrough"]
         else:
             args += ["-boot", "order=c,strict=on"]
-        if (av_online or wine_trial) and phase == "installed" and not live:
+        if (av_online or wine_trial or clamav_trial) and phase == "installed" and not live:
             # Outbound NAT on this disposable installed VM only. No forwarded ports.
             i = args.index("-nic")
             assert args[i+1] == "none"
@@ -917,7 +928,7 @@ try:
             vm.type_text(luks_passphrase)
             vm.key("ret")
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
-        deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (2100 if wine_trial else (1100 if av_online else 600))))
+        deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (2100 if (wine_trial or clamav_trial) else (1100 if av_online else 600))))
         report = ""
         desktop_captures=set()
         while time.monotonic() < deadline:

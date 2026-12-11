@@ -43,3 +43,5 @@ Integrated RC4 nine jobs, signed QA, native Breeze theme and Center passed. Next
 - Independent Wine x64 PE execution passed (48852673883). Remaining product-specific integration and antivirus still open. Run actual sandbox boundary and paired Signature layout memory characterization in parallel; no new ISO or production changes. Do not relax original performance targets.
 
 - Wine sandbox R2 and paired layout memory R2 passed diagnostically. Specific namespace and host-canary boundaries verified; RAM target remains unmet even before Signature. R3 measures persisted layout after QA-only shell restart to distinguish retained allocations from steady state. Physical GPU measurements remain necessary; no change to release criteria.
+
+- Memory R3 passed layout persistence but screen locking confounded third sample; RAM target still unmet. No shell restart optimization or lock disablement. Prioritize physical accelerated graphics measurements. Optional rootless ClamAV scan trial launched on unchanged RC4; product integration and database update qualification remain open.
