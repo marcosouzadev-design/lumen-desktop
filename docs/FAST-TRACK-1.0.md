@@ -1,0 +1,33 @@
+# Lumen Desktop — Fast Track 1.0
+
+Decision approved by the project owner. Activation is conditional on completion of Phase A; this document does not change the product, approve a release, or start the next build.
+
+## A — Consolidate RC4
+
+- Current integrated candidate: https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48797097846
+- Finish all integrated gates, including actual Fedora Wayland Center and visual evidence. Resolve failures without weakening gates; reuse an unchanged ISO when a QA-only correction is sufficient.
+- Review remaining functional gaps against the original requirements. Do not treat a green build alone as completion of Phase A. Batch outstanding essential changes in the minimum necessary candidate builds.
+- Freeze new nonessential features when essential functions are implemented.
+
+## Fast Track activation after A
+
+Run independent physical validation, security/update qualification, release documentation and defect closure in parallel. Use a fixed candidate digest for final acceptance. Retest affected gates after changes; run complete release regression on the final artifact. Avoid repeated full image builds for diagnostic-only changes.
+
+## Release gates
+
+| Gate | Required evidence |
+| --- | --- |
+| Physical | Live boot on real hardware, GPU/driver, network, audio, input, power and suspend/resume; full installed test on a disposable or isolated disk; safe return to existing OS. |
+| Installer | Complete interactive graphical install and successful first boot, including security and encryption choices. |
+| Security | Secure Boot, SELinux, firewall, immutable root, LUKS2, app sandboxing, signed upgrade and rollback; combined regressions on final media. |
+| Updates | Owner-approved permanent registry and trust policy, protected publishing, signing key custody, verified release digest, recovery/rollback procedure. Never use disposable QA keys as production keys. |
+| Desktop | Lumen Signature/Fusion, dock, global menu where supported, search, gestures/window overview, native Center and essential management functions. |
+| Compatibility | Representative Windows application and game compatibility, VM fallback, antivirus and supported vendor compatibility checks; document limitations. |
+| Performance | Installed idle memory below 1 decimal GB and boot at most 15 seconds, with explicit methodology and physical measurements; no silent relaxation. |
+| Release | Final ISO checksum and signature, installation and recovery documentation, known issues and reproducible evidence. |
+
+Nonessential cosmetic enhancements may move to later releases; changes to original launch requirements require explicit owner approval. No production credentials or releases are created by this plan. Physical measurements depend on access to actual equipment.
+
+## Phase B–E
+
+B: physical QA. C: functional freeze and blocker fixes. D: final acceptance. E: publish 1.0 only after required evidence is accepted. B–D can overlap when safe; E is gated.
