@@ -32,7 +32,8 @@ jobs:
           cpp=pathlib.Path("features/center-ui/main.cpp").read_text()
           shell=pathlib.Path("features/signature/lumen-center").read_text()
           ui=re.findall(r'^    \{"([a-z]+)",',cpp,re.M)
-          menu=re.findall(r"^    ([a-z]+) '",shell,re.M)
+          menu_block=shell.split("choice=$(kdialog --menu",1)[1].split("elif [[",1)[0]
+          menu=re.findall(r"^    ([a-z]+) '",menu_block,re.M)
           assert len(ui)==len(set(ui))==23
           assert set(ui)==set(menu),(set(ui)-set(menu),set(menu)-set(ui))
           print("LUMEN_CENTER_ACTION_PARITY=pass")
