@@ -16,6 +16,8 @@ center_preview = os.environ.get("LUMEN_QA_CENTER_PREVIEW") == "1"
 assert not center_preview or center_trial
 center_session_theme = os.environ.get("LUMEN_QA_CENTER_SESSION_THEME") == "1"
 assert not center_session_theme or center_preview
+desktop_smoke = os.environ.get("LUMEN_QA_DESKTOP_SMOKE") == "1"
+assert not desktop_smoke or session_trial
 profile_trial = os.environ.get("LUMEN_QA_IDLE_PROFILE") == "1"
 assert not profile_trial or session_trial
 software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
@@ -425,6 +427,14 @@ if session_trial:
         if center_session_theme:
             center_command = center_command.replace("env ","env LUMEN_QA_CENTER_SESSION_THEME=1 ",1)
         session_probe = session_probe.replace(center_anchor, center_anchor + center_command, 1)
+    if desktop_smoke:
+        desktop_source = pathlib.Path(__file__).with_name("verify-desktop-smoke.py").read_text()
+        compile(desktop_source,"verify-desktop-smoke.py","exec")
+        post_fixture += "\ncat > /etc/lumen-qa/desktop-smoke.py <<'QA_DESKTOP_PY'\n" + desktop_source + "QA_DESKTOP_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/desktop-smoke.py\nrestorecon /etc/lumen-qa/desktop-smoke.py\n"
+        desktop_anchor = '    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(desktop_anchor)==1
+        session_probe = session_probe.replace(desktop_anchor, desktop_anchor + desktop_anchor.replace("session-test.py","desktop-smoke.py"),1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"
@@ -853,11 +863,17 @@ try:
             print("QA_LUKS_UNLOCK_INPUT=sent-once", flush=True)
         deadline = time.monotonic() + (2700 if signed_trial else (2100 if rollback_trial else (1100 if av_online else 600)))
         report = ""
+        desktop_captures=set()
         while time.monotonic() < deadline:
             report = vm.read_serial()
+            if desktop_smoke and vm.p.poll() is None:
+                for name in ("search","overview"):
+                    if name not in desktop_captures and "QA_DESKTOP_CAPTURE="+name in report:
+                        vm.shot("desktop-"+name)
+                        desktop_captures.add(name)
             if "LUMEN_INSTALLED_QA_END" in report or vm.p.poll() is not None:
                 break
-            time.sleep(10)
+            time.sleep(1 if desktop_smoke else 10)
         if vm.p.poll() is None:
             vm.shot(phase + "-screen")
         if "LUMEN_INSTALLED_QA_BEGIN" not in report or "LUMEN_INSTALLED_QA_END" not in report:
