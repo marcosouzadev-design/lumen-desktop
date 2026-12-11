@@ -58,7 +58,8 @@ def snapshot():
             if not name and role in ("text","paragraph","heading","label"):
                 text=node.get_text_iface()
                 if text is not None:
-                    name=norm(text.get_text(0,min(text.get_character_count(),500)))
+                    # GI may resolve get_text to the deprecated Accessible method.
+                    name=norm(Atspi.Text.get_text(text,0,min(Atspi.Text.get_character_count(text),500)))
             items.append((node,role,name))
         except GLib.Error:continue
     return items
@@ -90,10 +91,12 @@ def control(items,label,roles=("push button",),prefix=False):
     return matches[0]
 def activate(node,label):
     action=node.get_action_iface()
-    assert action is not None and action.get_n_actions()>0,label
-    choices=[i for i in range(action.get_n_actions()) if norm(action.get_action_name(i)) in ("click","press","activate","check","select")]
+    assert action is not None,label
+    count=Atspi.Action.get_n_actions(action)
+    assert count>0,label
+    choices=[i for i in range(count) if norm(Atspi.Action.get_action_name(action,i)) in ("click","press","activate","check","select")]
     assert len(choices)==1,(label,choices)
-    assert action.do_action(choices[0]),label
+    assert Atspi.Action.do_action(action,choices[0]),label
     print("GUI_FULL_ACTIVATED="+label,flush=True)
 def next_page(items):
     activate(control(items,"next"),"next")
