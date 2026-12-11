@@ -1,6 +1,6 @@
 # RC4 physical Live qualification
 
-Use the finalized RC3 engineering artifact from run 48797097846, artifact 16539660014. Extract the ZIP and compare SHA-256 of the ISO with the included SHA256SUMS. Use a spare USB drive; writing the ISO erases that USB drive. Do not choose an internal disk. Keep Windows recovery information and a verified backup before any firmware changes. Leave Secure Boot enabled if already enabled. Use the one-time firmware boot menu and choose Live mode only. Do not launch the installer or change partitions.
+Use the finalized RC4 engineering artifact from run 48797097846, artifact 16539660014. Extract the ZIP and compare SHA-256 of the ISO with the included SHA256SUMS. Use a spare USB drive; writing the ISO erases that USB drive. Do not choose an internal disk. Keep Windows recovery information and a verified backup before any firmware changes. Leave Secure Boot enabled if already enabled. Use the one-time firmware boot menu and choose Live mode only. Do not launch the installer or change partitions.
 
 The read-only command is now bundled in the RC4 ISO: open a terminal as the regular Live user and run `lumen-live-diagnostics`. To save to removable media, redirect output to an explicitly selected file on that media. Review the report before sharing it. It makes no uploads, does not install packages, and does not collect serial numbers, SSIDs, MAC addresses or partition tables. Physical execution remains pending.
 

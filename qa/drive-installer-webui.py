@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Real WebUI through accessibility, only in the disposable QA Live VM."""
+import os,pathlib,re,subprocess,time
+import gi
+gi.require_version("Atspi","2.0")
+from gi.repository import Atspi, GLib
+
+def command(*args):
+    return subprocess.check_output(args,text=True,timeout=20).strip()
+def guard():
+    assert os.getuid()!=0 and command("id","-un")=="liveuser"
+    cmdline=pathlib.Path("/proc/cmdline").read_text()
+    assert "rd.live.image" in cmdline.split() and "systemd.debug_shell" not in cmdline
+    assert command("getenforce")=="Enforcing"
+    assert command("systemctl","is-active","firewalld")=="active"
+    assert "SecureBoot enabled" in command("mokutil","--sb-state").splitlines()
+    assert command("lsblk","-dn","-o","SERIAL","/dev/vda")=="LUMENGUIQA"
+    for line in command("lsblk","-dn","-b","-o","NAME,TYPE,SIZE").splitlines():
+        name,kind,size=line.split()
+        if kind=="disk" and not name.startswith("zram"):
+            assert (name=="vda" and int(size)==42949672960) or (name.startswith("sd") and int(size)==33554432),line
+guard()
+Atspi.init()
+def norm(value):
+    return " ".join((value or "").split()).casefold()
+def walk(root):
+    todo=[root]; seen=0
+    while todo:
+        node=todo.pop()
+        if node is None:continue
+        seen+=1
+        assert seen<=2500,"Accessibility tree exceeds limit"
+        yield node
+        try:
+            count=node.get_child_count()
+            for i in range(min(count,250)-1,-1,-1):
+                child=node.get_child_at_index(i)
+                if child is not None:todo.append(child)
+        except GLib.Error:continue
+def state(node,which):
+    return node.get_state_set().contains(which)
+def snapshot():
+    docs=[]
+    for node in walk(Atspi.get_desktop(0)):
+        try:
+            if node.get_role_name() not in ("document web","document frame"):continue
+            if not state(node,Atspi.StateType.SHOWING):continue
+            if any(x in norm(node.get_name()) for x in ("installation","anaconda","fedora")):
+                docs.append(node)
+        except GLib.Error:continue
+    assert len(docs)==1,("Expected one visible installer document",len(docs))
+    items=[]
+    for node in walk(docs[0]):
+        try:
+            if not state(node,Atspi.StateType.SHOWING):continue
+            name=norm(node.get_name())
+            role=node.get_role_name()
+            if not name and role in ("text","paragraph","heading","label"):
+                text=node.get_text_iface()
+                if text is not None:
+                    name=norm(text.get_text(0,min(text.get_character_count(),500)))
+            items.append((node,role,name))
+        except GLib.Error:continue
+    return items
+def page_text(items):
+    return "\n".join(name for _,_,name in items if name)
+def wait_for(predicate,label,timeout=90):
+    deadline=time.monotonic()+timeout
+    last=[]
+    while time.monotonic()<deadline:
+        try:
+            last=snapshot()
+            if predicate(last):
+                print("GUI_FULL_PAGE="+label,flush=True)
+                print("GUI_FULL_ACCESSIBLE",label,[(role,name[:180]) for _,role,name in last if name][:100],flush=True)
+                return last
+        except (AssertionError,GLib.Error) as e:
+            print("GUI_FULL_WAIT",label,str(e)[:200],flush=True)
+        time.sleep(2)
+    print("GUI_FULL_LAST_ACCESSIBLE",label,[(role,name[:180]) for _,role,name in last if name][:100],flush=True)
+    raise RuntimeError("Expected installer page not found: "+label)
+def control(items,label,roles=("push button",),prefix=False):
+    label=norm(label)
+    matches=[]
+    for node,role,name in items:
+        if role in roles and (name==label or (prefix and name.startswith(label+" "))):
+            if state(node,Atspi.StateType.ENABLED) and state(node,Atspi.StateType.SENSITIVE):
+                matches.append(node)
+    assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches))
+    return matches[0]
+def activate(node,label):
+    action=node.get_action_iface()
+    assert action is not None and action.get_n_actions()>0,label
+    choices=[i for i in range(action.get_n_actions()) if norm(action.get_action_name(i)) in ("click","press","activate","check","select")]
+    assert len(choices)==1,(label,choices)
+    assert action.do_action(choices[0]),label
+    print("GUI_FULL_ACTIVATED="+label,flush=True)
+def next_page(items):
+    activate(control(items,"next"),"next")
+def has(items,text):
+    return norm(text) in page_text(items)
+def target_visible(items):
+    return bool(re.search(r"\b(?:vda\d*|lumenguiqa)\b",page_text(items)))
+welcome=wait_for(lambda a:has(a,"welcome") and has(a,"english (united states)"),"welcome")
+next_page(welcome)
+method=wait_for(lambda a:has(a,"installation method") and has(a,"use entire disk") and target_visible(a),"method")
+radio=control(method,"use entire disk",("radio button",),prefix=True)
+if not state(radio,Atspi.StateType.CHECKED):
+    activate(radio,"use entire disk")
+    method=wait_for(lambda a:has(a,"installation method") and target_visible(a),"method-selected")
+    radio=control(method,"use entire disk",("radio button",),prefix=True)
+assert state(radio,Atspi.StateType.CHECKED),"Partition method not selected"
+next_page(method)
+storage=wait_for(lambda a:has(a,"storage configuration") and has(a,"encrypt my data"),"storage")
+encrypt=control(storage,"encrypt my data",("check box",),prefix=True)
+assert not state(encrypt,Atspi.StateType.CHECKED),"Unexpected encryption state"
+print("GUI_FULL_ENCRYPTION_OPTION=visible-unselected",flush=True)
+next_page(storage)
+review=wait_for(lambda a:has(a,"review and install") and has(a,"erase data and install") and target_visible(a),"review")
+guard()
+print("GUI_FULL_REVIEW_DISPOSABLE_TARGET=pass",flush=True)
+activate(control(review,"erase data and install"),"erase data and install")
+wait_for(lambda a:has(a,"successfully installed"),"success",timeout=1800)
+guard()
+print("GUI_FULL_INTERACTIVE_INSTALL=pass",flush=True)
+subprocess.run(["sync"],check=True)

@@ -1,0 +1,63 @@
+name: Lumen Desktop - RC4 interactive graphical install qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-rc4-gui-full.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc4-gui-full
+  cancel-in-progress: false
+jobs:
+  gui-secure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC4-ENGINEERING-x86_64
+          run-id: 48797097846
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify integrated ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-installer-gui.py qa/drive-installer-webui.py
+          bash -n qa/check-installer-gui-live.sh
+      - name: Attempt complete graphical installation on a disposable virtual disk
+        env:
+          LUMEN_QA_GUI_FULL: '1'
+        run: python3 qa/boot-installer-gui.py secure iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
+      - name: Require graphical install and first boot capture evidence
+        run: |
+          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_FULL_REVIEW_DISPOSABLE_TARGET=pass' evidence/full-report.txt
+          grep -Fx 'GUI_FULL_INTERACTIVE_INSTALL=pass' evidence/full-report.txt
+          test -s evidence/12-installed-first-screen.png
+          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
+          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
+      - name: Verify original candidate remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC4-gui-full-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 14

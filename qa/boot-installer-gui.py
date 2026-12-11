@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import json, pathlib, socket, subprocess, sys, time, shutil
+import json, os, pathlib, socket, subprocess, sys, time, shutil
+full = os.environ.get('LUMEN_QA_GUI_FULL') == '1'
 mode, iso, out = sys.argv[1:]
 assert mode == 'secure'
 if mode not in ('bios','uefi','uefi-disabled','secure'):
@@ -28,12 +29,23 @@ args += ['-drive',f'if=none,id=target,format=qcow2,file={target}', '-device','vi
 (out/'qemu-command.txt').write_text(' '.join(args)+'\n')
 media = out/'media'
 media.mkdir(exist_ok=True)
-(media/'qa.sh').write_bytes(pathlib.Path(__file__).with_name('check-installer-gui-live.sh').read_bytes())
+source=pathlib.Path(__file__).with_name('check-installer-gui-live.sh').read_text()
+if full:
+    # Enable accessibility only in this disposable Live session, before launch.
+    anchor='if anaconda_running; then echo GUI_UNEXPECTED_ANACONDA; exit 1; fi\n/usr/bin/lumen-install &'
+    assert source.count(anchor)==1
+    source=source.replace(anchor,anchor.replace('/usr/bin/lumen-install &','gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>"\n/usr/bin/lumen-install &'),1)
+    anchor='        echo GUI_QA_END\n        sync\n        exit 0'
+    assert source.count(anchor)==1
+    source=source.replace(anchor,'        echo GUI_QA_END\n        sync\n        python3 "$dir/FULL.PY" >"$dir/FULL.TXT" 2>&1\n        sync\n        exit 0',1)
+    (media/'FULL.PY').write_bytes(pathlib.Path(__file__).with_name('drive-installer-webui.py').read_bytes())
+(media/'qa.sh').write_text(source)
 disk = out/'qa-media.img'
 with disk.open('wb') as fd:
     fd.truncate(32*1024*1024)
 subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
+if full: subprocess.run(['mcopy','-i',str(disk),str(media/'FULL.PY'),'::FULL.PY'],check=True)
 log = (out/'qemu.log').open('w')
 p = subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT)
 s = socket.socket(socket.AF_UNIX)
@@ -109,8 +121,30 @@ try:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during GUI launch')
         shot(name)
-    p.terminate()
-    p.wait(timeout=20)
+    if full:
+        deadline=time.monotonic()+2000
+        n=0
+        full_report=out/'full-report.txt'
+        while time.monotonic()<deadline:
+            if p.poll() is not None: raise RuntimeError('QEMU exited during interactive installation')
+            n+=1
+            shot(f'09-interactive-{n:03d}')
+            copied=subprocess.run(['mcopy','-o','-i',str(disk),'::FULL.TXT',str(full_report)],
+                                  capture_output=True).returncode==0
+            report=full_report.read_text(errors='replace').replace('\r','') if copied else ''
+            if 'GUI_FULL_INTERACTIVE_INSTALL=pass' in report.splitlines():
+                print(report,flush=True)
+                break
+            if 'Traceback (most recent call last):' in report or 'AssertionError:' in report:
+                print(report,flush=True)
+                raise RuntimeError('Interactive GUI automation stopped; inspect evidence')
+            time.sleep(20)
+        else: raise RuntimeError('Interactive GUI completion not observed')
+        rpc('system_powerdown')
+        p.wait(timeout=120)
+    else:
+        p.terminate()
+        p.wait(timeout=20)
     extracted=out/'guest-report.txt'
     subprocess.run(['mcopy','-i',str(disk),'::REPORT.TXT',str(extracted)],check=True)
     report=extracted.read_text(errors='replace').replace('\r','')
@@ -119,9 +153,37 @@ try:
         'GUI_WARNING_SECOND=observed','GUI_AUTHORIZED_LAUNCH=pass','GUI_WEBUI_PROCESS=pass','GUI_WEBUI_BACKEND_READY=pass','GUI_ENFORCING_DURING=pass','GUI_QA_END']
     missing=[x for x in required if x not in report.splitlines()]
     if missing: raise RuntimeError('GUI evidence missing: '+str(missing))
-    subprocess.run(['qemu-img','compare','-f','qcow2','-F','qcow2',str(target),str(blank)],check=True)
-    print('QA_GUI_DISK_UNCHANGED=pass',flush=True)
-    (out/'status.txt').write_text('PASS: disposable Live launcher correction, cancellation, authorized local WebUI backend ready; disk unchanged; original ISO launcher and full interactive installation not qualified\n')
+    if not full:
+        subprocess.run(['qemu-img','compare','-f','qcow2','-F','qcow2',str(target),str(blank)],check=True)
+        print('QA_GUI_DISK_UNCHANGED=pass',flush=True)
+        (out/'status.txt').write_text('PASS: disposable Live launcher, cancellation, authorized local WebUI backend ready; disk unchanged; full interactive installation not qualified\n')
+    else:
+        changed=subprocess.run(['qemu-img','compare','-f','qcow2','-F','qcow2',str(target),str(blank)])
+        assert changed.returncode==1,'GUI installation did not change disposable disk'
+        print('QA_GUI_DISPOSABLE_DISK_CHANGED=pass',flush=True)
+        f.close(); s.close(); pathlib.Path(sockpath).unlink(missing_ok=True)
+        bootargs=args.copy()
+        i=bootargs.index('-cdrom'); del bootargs[i:i+2]
+        i=bootargs.index('-boot'); bootargs[i+1]='order=c,strict=on'
+        i=bootargs.index('-drive',bootargs.index('usb-tablet,bus=qa_usb.0'))
+        assert 'id=qa_media' in bootargs[i+1]; del bootargs[i:i+2]
+        i=bootargs.index('-serial'); bootargs[i+1]=f'file:{out/"installed-serial.log"}'
+        (out/'installed-command.txt').write_text(' '.join(bootargs)+'\n')
+        p=subprocess.Popen(bootargs,stdout=log,stderr=subprocess.STDOUT)
+        s=socket.socket(socket.AF_UNIX)
+        for _ in range(150):
+            if p.poll() is not None: raise RuntimeError('Installed QEMU exited')
+            try:
+                s.connect(sockpath); break
+            except (FileNotFoundError,ConnectionRefusedError):time.sleep(.2)
+        else:raise RuntimeError('Installed QMP unavailable')
+        s.settimeout(30); f=s.makefile('rwb'); f.readline(); rpc('qmp_capabilities')
+        for delay,name in [(10,'10-installed-firmware'),(40,'11-installed-boot'),(90,'12-installed-first-screen')]:
+            time.sleep(delay)
+            assert p.poll() is None
+            shot(name)
+        print('QA_GUI_FIRST_BOOT_CAPTURE=pass',flush=True)
+        (out/'status.txt').write_text('PASS: GUI reported successful install to disposable disk; disk changed; first boot screenshots collected without ISO. First boot UI and installed security require evidence review; encrypted GUI and account setup not qualified.\n')
 except Exception as e:
     (out/'status.txt').write_text('NOT APPROVED: '+str(e)+'\n')
     raise
