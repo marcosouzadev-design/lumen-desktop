@@ -3,7 +3,8 @@
 Exercise exact functions extracted from the driver; never initialize accessibility
 or invoke any actual installer control on the host.
 """
-import ast,pathlib,types,re
+import ast,pathlib,types,re,json,tempfile
+from gui_click_protocol import click_point
 path=pathlib.Path(__file__).with_name("drive-installer-webui.py")
 tree=ast.parse(path.read_text())
 names={"norm","snapshot","activate","control","enabled_control","heading","page_text","target_visible","method_page","storage_page","review_page","has"}
@@ -18,6 +19,7 @@ class Node:
     def get_text_iface(self):return self
     def get_text(self):return self
     def get_action_iface(self):return self
+    def get_component_iface(self):return self
 class Text:
     @staticmethod
     def get_character_count(obj):return 800
@@ -35,21 +37,37 @@ class Action:
         obj.clicked.append(i);return True
 doc=Node("document web","Fedora Installation")
 text=Node("paragraph")
-button=Node("button","Next",("click",))
-env={"Atspi":types.SimpleNamespace(Text=Text,Action=Action,StateType=types.SimpleNamespace(SHOWING=1,ENABLED=2,SENSITIVE=3),get_desktop=lambda _:doc),
+button=Node("button","Next",())
+class Component:
+    @staticmethod
+    def get_extents(node,kind):return types.SimpleNamespace(x=100,y=200,width=80,height=30)
+env={"Atspi":types.SimpleNamespace(Text=Text,Action=Action,Component=Component,CoordType=types.SimpleNamespace(SCREEN=0),StateType=types.SimpleNamespace(SHOWING=1,ENABLED=2,SENSITIVE=3),get_desktop=lambda _:doc),
      "GLib":types.SimpleNamespace(Error=RuntimeError),"re":re,
      "walk":lambda root:iter([doc,text,button]),"state":lambda *args:True}
 exec(compile(ast.Module(body=funcs,type_ignores=[]),str(path),"exec"),env)
 items=env["snapshot"]()
 assert [(role,name) for _,role,name in items]==[("document web","fedora installation"),("paragraph","example text"),("button","next")]
-env["activate"](env["control"](items,"next"),"next")
-assert button.clicked==[0]
-for actions in ((),("click","press"),("unknown",)):
-    other=Node("push button","Test",actions)
-    try:env["activate"](other,"test")
-    except AssertionError:pass
-    else:raise AssertionError("Unsafe ambiguous action accepted")
-    assert not other.clicked
+with tempfile.TemporaryDirectory() as td:
+    env.update({"click_sequence":0,"time":types.SimpleNamespace(time=lambda:1000),
+                "json":json,"pathlib":pathlib,"__file__":str(pathlib.Path(td)/"FULL.PY"),
+                "subprocess":types.SimpleNamespace(run=lambda *a,**k:None)})
+    env["activate"](env["control"](items,"next"),"next")
+    req=json.loads((pathlib.Path(td)/"Q000001.TXT").read_text())
+    assert req["label"]=="next" and req["role"]=="button" and req["bounds"]==[100,200,80,30]
+    assert click_point(req,1,1001,(1280,800),"GUI_FULL_PAGE=welcome",0)==(140,215)
+    for bad,seq,now,dims,report,count in (
+        (dict(req,bounds=[1270,0,20,20]),1,1001,(1280,800),"GUI_FULL_PAGE=welcome",0),
+        (req,2,1001,(1280,800),"GUI_FULL_PAGE=welcome",0),
+        (req,1,1100,(1280,800),"GUI_FULL_PAGE=welcome",0),
+        (req,1,1001,(1024,768),"GUI_FULL_PAGE=welcome",0),
+        (req,1,1001,(1280,800),"",0),
+        (dict(req,label="erase data and install"),1,1001,(1280,800),"GUI_FULL_PAGE=welcome",0),
+        (dict(req,label="quit"),1,1001,(1280,800),"GUI_FULL_PAGE=welcome",0),
+    ):
+        try:click_point(bad,seq,now,dims,report,count)
+        except AssertionError:pass
+        else:raise AssertionError("Invalid click accepted")
+    assert not button.clicked
 legacy=Node("push button","Next",("click",))
 assert env["control"]([(legacy,"push button","next")],"next") is legacy
 assert not env["enabled_control"](items+[(legacy,"push button","next")],"next")
@@ -68,4 +86,4 @@ review=fake(("list item","4review and install"),("button","erase data and instal
 assert env["review_page"](review)
 assert not env["review_page"](review+fake(("heading","configuration is incomplete")))
 assert not env["review_page"](review+fake(("text","sda1")))
-print("QA_GUI_ATSPI_DISPATCH=pass (15 scenarios)")
+print("QA_GUI_ATSPI_DISPATCH=pass (accessibility and QMP request guards)")

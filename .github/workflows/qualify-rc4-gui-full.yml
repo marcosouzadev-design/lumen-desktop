@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC4 interactive graphical install qualification R3
+name: Lumen Desktop - RC4 interactive graphical install qualification R4
 on:
   workflow_dispatch:
   push:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - name: Validate accessibility dispatch before ISO download
         run: |
-          python3 -m py_compile qa/drive-installer-webui.py
+          python3 -m py_compile qa/drive-installer-webui.py qa/gui_click_protocol.py qa/boot-installer-gui-full.py
           python3 qa/test-gui-atspi-dispatch.py
       - uses: actions/download-artifact@v4
         with:
@@ -42,7 +42,7 @@ jobs:
       - name: Attempt complete graphical installation on a disposable virtual disk
         env:
           LUMEN_QA_GUI_FULL: '1'
-        run: python3 qa/boot-installer-gui.py secure iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
+        run: python3 qa/boot-installer-gui-full.py secure iso/Lumen-RC4-ENGINEERING-x86_64.iso evidence
       - name: Require graphical install and first boot capture evidence
         run: |
           grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
@@ -59,9 +59,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC4-gui-full-R3-evidence
+          name: Lumen-RC4-gui-full-R4-evidence
           path: |
             evidence/*.txt
+            evidence/click-*.json
             evidence/*.log
             evidence/*.png
           if-no-files-found: warn

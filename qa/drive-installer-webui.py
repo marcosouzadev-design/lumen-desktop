@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real WebUI through accessibility, only in the disposable QA Live VM."""
-import os,pathlib,re,subprocess,time
+import json,os,pathlib,re,subprocess,time
 import gi
 gi.require_version("Atspi","2.0")
 from gi.repository import Atspi, GLib
@@ -89,15 +89,36 @@ def control(items,label,roles=("button","push button"),prefix=False):
                 matches.append(node)
     assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches),[(role,name,state(node,Atspi.StateType.ENABLED),state(node,Atspi.StateType.SENSITIVE)) for node,role,name in items if name==label])
     return matches[0]
+click_sequence=0
 def activate(node,label):
-    action=node.get_action_iface()
-    assert action is not None,label
-    count=Atspi.Action.get_n_actions(action)
-    assert count>0,label
-    choices=[i for i in range(count) if norm(Atspi.Action.get_action_name(action,i)) in ("click","press","activate","check","select")]
-    assert len(choices)==1,(label,choices)
-    assert Atspi.Action.do_action(action,choices[0]),label
-    print("GUI_FULL_ACTIVATED="+label,flush=True)
+    # Firefox exposed a valid enabled button but zero AT-SPI actions in R3.
+    # Use only live accessibility bounds; the host supplies virtual USB input.
+    global click_sequence
+    for flag in (Atspi.StateType.SHOWING,Atspi.StateType.ENABLED,Atspi.StateType.SENSITIVE):
+        assert state(node,flag),(label,flag)
+    actual=norm(node.get_name())
+    role=node.get_role_name()
+    assert actual==norm(label) or (label=="use entire disk" and actual.startswith(label+" ")),(label,actual)
+    component=node.get_component_iface()
+    assert component is not None,label
+    bounds=Atspi.Component.get_extents(component,Atspi.CoordType.SCREEN)
+    x,y,width,height=map(int,(bounds.x,bounds.y,bounds.width,bounds.height))
+    assert x>=0 and y>=0 and width>=4 and height>=4,(label,x,y,width,height)
+    if label=="erase data and install":
+        guard()
+    click_sequence+=1
+    assert click_sequence<=12
+    data={"sequence":click_sequence,"label":label,"role":role,"bounds":[x,y,width,height],"created":int(time.time())}
+    # Same private QA USB already used for the evidence. Host only reads it.
+    root=pathlib.Path(__file__).resolve().parent
+    name=f"Q{click_sequence:06d}.TXT"
+    tmp=root/(name+".tmp")
+    dest=root/name
+    assert not dest.exists()
+    print("GUI_FULL_CLICK_REQUEST",json.dumps(data),flush=True)
+    tmp.write_text(json.dumps(data)+"\n")
+    tmp.replace(dest)
+    subprocess.run(["sync"],check=True)
 def enabled_control(items,label,roles=("button","push button")):
     try:
         control(items,label,roles)
