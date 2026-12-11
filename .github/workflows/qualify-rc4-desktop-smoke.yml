@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC4 consolidated desktop and compatibility smoke
+name: Lumen Desktop - RC4 consolidated desktop and compatibility smoke R2
 on:
   workflow_dispatch:
   push:
@@ -83,6 +83,7 @@ jobs:
           grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'QA_KRUNNER_QUERY_API=pass' evidence/*-report.txt
           grep -Fx 'QA_KWIN_OVERVIEW=pass' evidence/*-report.txt
+          grep -Fx 'QA_LIBVIRT_USER_SESSION=pass' evidence/*-report.txt
           grep -Fx 'QA_COMPAT_LOCAL_INFRASTRUCTURE=pass' evidence/*-report.txt
           grep -Fx 'QA_DESKTOP_SMOKE=pass' evidence/*-report.txt
           test -s evidence/desktop-search.png
@@ -93,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC4-desktop-smoke-evidence
+          name: Lumen-RC4-desktop-smoke-R2-evidence
           path: |
             evidence/status.txt
             evidence/qa-boot-media.txt

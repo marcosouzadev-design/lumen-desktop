@@ -434,7 +434,10 @@ if session_trial:
         post_fixture += "chmod 0644 /etc/lumen-qa/desktop-smoke.py\nrestorecon /etc/lumen-qa/desktop-smoke.py\n"
         desktop_anchor = '    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
         assert session_probe.count(desktop_anchor)==1
-        session_probe = session_probe.replace(desktop_anchor, desktop_anchor + desktop_anchor.replace("session-test.py","desktop-smoke.py"),1)
+        desktop_command = desktop_anchor.replace("session-test.py","desktop-smoke.py")
+        # Diagnostic evidence from the root collector, even when user probe fails.
+        desktop_command += '    echo QA_LIBVIRT_AVC_DIAGNOSTICS_BEGIN\n    journalctl -b --no-pager -g "avc:.*denied" -n 80 || true\n    if command -v ausearch >/dev/null; then ausearch -m AVC,USER_AVC -ts boot -i | tail -n 100 || true; fi\n    echo QA_LIBVIRT_AVC_DIAGNOSTICS_END\n'
+        session_probe = session_probe.replace(desktop_anchor, desktop_anchor + desktop_command,1)
     if software_shell_trial:
         # Disposable QA disk only: do not change the compositor or input services.
         post_fixture += "\ninstall -d -m 0755 /etc/systemd/user/plasma-plasmashell.service.d\nprintf '[Service]\\nEnvironment=QT_QUICK_BACKEND=software\\n' > /etc/systemd/user/plasma-plasmashell.service.d/90-lumen-qa-software.conf\nrestorecon -RF /etc/systemd/user/plasma-plasmashell.service.d\ntouch /etc/lumen-qa/software-shell-trial\n"

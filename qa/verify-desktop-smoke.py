@@ -47,6 +47,34 @@ for tool in ("flatpak","virt-manager","virsh","swtpm","lumen-apps","lumen-compat
     assert shutil.which(tool),tool
 require(["flatpak","--version"])
 require(["flatpak","list","--app","--columns=application"])
-require(["virsh","--connect","qemu:///session","list","--all"],timeout=40)
+# The previous test ran directly under the root collector's runuser child.
+# Compare contexts and execute the same unprivileged query from the actual
+# logged-in user's systemd manager. Do not create/chmod/chown runtime dirs,
+# change SELinux, or fall back to qemu:///system.
+runtime=pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
+assert runtime==pathlib.Path("/run/user")/str(os.getuid())
+def diagnostic(args,timeout=15):
+    try:
+        p=subprocess.run(args,text=True,capture_output=True,timeout=timeout)
+        print("QA_LIBVIRT_DIAGNOSTIC",args,"RC",p.returncode,p.stdout[-3000:],p.stderr[-3000:],flush=True)
+        return p.returncode
+    except (OSError,subprocess.TimeoutExpired) as exc:
+        print("QA_LIBVIRT_DIAGNOSTIC_UNAVAILABLE",args,str(exc),flush=True)
+        return -1
+user_unit=["systemd-run","--user","--wait","--pipe","--collect","--quiet","--"]
+diagnostic(["id","-Z"])
+diagnostic(["ls","-ldZ",str(runtime),str(runtime/"libvirt")])
+diagnostic(["systemctl","--user","show","virtqemud.socket","-p","LoadState","-p","ActiveState"])
+assert require(user_unit+["/usr/bin/id","-u"]).splitlines()[-1]==str(os.getuid())
+diagnostic(user_unit+["/usr/bin/id","-Z"])
+diagnostic(user_unit+["/usr/bin/ls","-ldZ",str(runtime),str(runtime/"libvirt")])
+try:
+    require(user_unit+["/usr/bin/virsh","--connect","qemu:///session","list","--all"],timeout=60)
+except Exception:
+    diagnostic(["systemctl","--user","status","virtqemud.socket","virtqemud.service","--no-pager"])
+    diagnostic(["journalctl","--user","-b","-u","virtqemud.service","--no-pager","-n","60"])
+    diagnostic(user_unit+["/usr/bin/ls","-ldZ",str(runtime),str(runtime/"libvirt")])
+    raise
+print("QA_LIBVIRT_USER_SESSION=pass",flush=True)
 print("QA_COMPAT_LOCAL_INFRASTRUCTURE=pass",flush=True)
 print("QA_DESKTOP_SMOKE=pass",flush=True)
