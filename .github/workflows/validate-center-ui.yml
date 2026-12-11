@@ -38,12 +38,18 @@ jobs:
           assert set(ui)==set(menu),(set(ui)-set(menu),set(menu)-set(ui))
           print("LUMEN_CENTER_ACTION_PARITY=pass")
           PY
-          QT_QPA_PLATFORM=offscreen build-center/lumen-center-ui --self-test
+          mkdir -p center-previews
+          QT_QPA_PLATFORM=offscreen LUMEN_QA_PREVIEW_DIR="$PWD/center-previews" build-center/lumen-center-ui --self-test
+          for preview in center-overview center-security center-search-compact; do
+            test -s "center-previews/$preview.png"
+          done
       - name: Record linked libraries
         run: ldd build-center/lumen-center-ui | tee center-libraries.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Lumen-Center-prototype-diagnostics
-          path: center-libraries.txt
+          path: |
+            center-libraries.txt
+            center-previews/*.png
           if-no-files-found: warn

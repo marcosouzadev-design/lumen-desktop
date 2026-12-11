@@ -22,6 +22,11 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QPixmap>
+#include <QShortcut>
+#include <QKeySequence>
+#include <QDir>
+#include <QFont>
+#include <QPalette>
 #include <unistd.h>
 
 struct Entry { QString id, group, title, description, icon; };
@@ -68,6 +73,7 @@ class Center : public QWidget {
     QListWidget *side;
     QLineEdit *search;
     QLabel *count;
+    QLabel *sectionTitle;
     QGridLayout *cards;
     bool testMode;
 public:
@@ -83,12 +89,29 @@ public:
         auto *sub=new QLabel("Administração do sistema  ·  Lumen Fusion");
         outer->addWidget(sub);
         auto *body=new QHBoxLayout; body->setSpacing(20); outer->addLayout(body,1);
-        side=new QListWidget; side->addItems(groups); side->setMinimumWidth(170); side->setMaximumWidth(220);
+        side=new QListWidget; side->setObjectName("lumenNavigation");
+        const QStringList groupIcons={"view-grid","preferences-system","network-wired","drive-harddisk","utilities-system-monitor","printer","security-high","applications-games","preferences-desktop-theme","dialog-information"};
+        for(int i=0;i<groups.size();++i) new QListWidgetItem(QIcon::fromTheme(groupIcons.at(i)),groups.at(i),side);
+        side->setMinimumWidth(170); side->setMaximumWidth(220); side->setSpacing(2);
+        side->setIconSize(QSize(20,20)); side->setAccessibleName("Categorias de administração");
         side->setCurrentRow(0); body->addWidget(side);
         auto *main=new QVBoxLayout; body->addLayout(main,1);
-        search=new QLineEdit; search->setPlaceholderText("Pesquisar configurações e ferramentas…"); search->setClearButtonEnabled(true);
-        search->setAccessibleName("Pesquisar ferramentas"); main->addWidget(search);
+        search=new QLineEdit; search->setPlaceholderText("Pesquisar em todas as ferramentas… (Ctrl+F)"); search->setClearButtonEnabled(true);
+        search->setAccessibleName("Pesquisar todas as ferramentas"); main->addWidget(search);
+        sectionTitle=new QLabel; QFont sectionFont=sectionTitle->font(); sectionFont.setPointSize(16); sectionFont.setBold(true); sectionTitle->setFont(sectionFont);
+        main->addWidget(sectionTitle);
         count=new QLabel; main->addWidget(count);
+        auto *findShortcut=new QShortcut(QKeySequence::Find,this);
+        connect(findShortcut,&QShortcut::activated,this,[this]{search->setFocus();search->selectAll();});
+        auto *clearShortcut=new QShortcut(QKeySequence(Qt::Key_Escape),search);
+        clearShortcut->setContext(Qt::WidgetShortcut);
+        connect(clearShortcut,&QShortcut::activated,search,&QLineEdit::clear);
+        // Scope styling to this window and use the current system palette, not
+        // hard-coded colors. Keep native buttons and keyboard focus indications.
+        setStyleSheet("QListWidget#lumenNavigation { border: 1px solid palette(mid); border-radius: 8px; padding: 5px; }"
+                      "QListWidget#lumenNavigation::item { padding: 8px 5px; }"
+                      "QFrame#lumenToolCard { background: palette(base); border: 1px solid palette(mid); border-radius: 8px; }"
+                      "QLineEdit { padding: 6px; }");
         auto *scroll=new QScrollArea; scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
         auto *content=new QWidget; cards=new QGridLayout(content); cards->setAlignment(Qt::AlignTop);
         cards->setContentsMargins(0,4,4,4); cards->setSpacing(10); cards->setColumnStretch(0,1); cards->setColumnStretch(1,1);
@@ -105,15 +128,21 @@ public:
         visibleActions.clear();
         const auto *selected=side->currentItem();
         const QString group=selected?selected->text():groups.first();
+        const bool searching=!search->text().trimmed().isEmpty();
+        sectionTitle->setText(searching?"Resultados da pesquisa":group);
         for(const auto &e:entries) {
-            if(!matches(e,group,search->text())) continue;
+            if(!matches(e,searching?groups.first():group,search->text())) continue;
             const int index=visibleActions.size(); visibleActions<<e.id;
-            auto *card=new QFrame; card->setFrameShape(QFrame::StyledPanel);
-            auto *layout=new QVBoxLayout(card); layout->setSpacing(6);
+            auto *card=new QFrame; card->setObjectName("lumenToolCard"); card->setFrameShape(QFrame::StyledPanel);
+            auto *layout=new QVBoxLayout(card); layout->setSpacing(8); layout->setContentsMargins(12,12,12,12);
+            auto *header=new QHBoxLayout;
+            auto *symbol=new QLabel; const auto icon=QIcon::fromTheme(e.icon);
+            if(!icon.isNull()){symbol->setPixmap(icon.pixmap(26,26));header->addWidget(symbol);}else delete symbol;
             auto *title=new QLabel(e.title); QFont f=title->font(); f.setBold(true); title->setFont(f); title->setWordWrap(true);
-            layout->addWidget(title);
+            header->addWidget(title,1); layout->addLayout(header);
             auto *description=new QLabel(e.description); description->setWordWrap(true); layout->addWidget(description,1);
-            auto *open=new QPushButton(QIcon::fromTheme(e.icon),"Abrir");
+            if(searching){auto *category=new QLabel(e.group);layout->addWidget(category);}
+            auto *open=new QPushButton("Abrir");
             open->setAccessibleName("Abrir "+e.title); open->setProperty("lumenAction",e.id);
             layout->addWidget(open,0,Qt::AlignLeft);
             connect(open,&QPushButton::clicked,this,[this,id=e.id]{
@@ -148,7 +177,23 @@ int main(int argc,char **argv) {
         if(!clicked||window.lastTestAction!="memory") return 1;
         window.choose(0,"sem resultado xyz"); if(!window.visibleActions.isEmpty()) return 1;
         window.choose(8,"aurora"); if(window.visibleActions!=QStringList{"appearance"}) return 1;
+        window.choose(2,"memoria swap"); if(window.visibleActions!=QStringList{"memory"}) return 1;
+        window.choose(2,""); if(window.visibleActions!=QStringList{"network"}) return 1;
         window.choose(0,""); if(window.visibleActions.size()!=23) return 1;
+        // Optional CI-only preview export. Never runs in normal app mode.
+        const QString previewDir=qEnvironmentVariable("LUMEN_QA_PREVIEW_DIR");
+        if(!previewDir.isEmpty() && !waylandTest && app.platformName()=="offscreen"){
+            QDir dir(previewDir);
+            if(!dir.exists()) return 1;
+            window.show(); app.processEvents();
+            if(!window.grab().save(dir.filePath("center-overview.png"))) return 1;
+            window.choose(6,""); app.processEvents();
+            if(!window.grab().save(dir.filePath("center-security.png"))) return 1;
+            window.resize(680,450); window.choose(2,"memoria swap"); app.processEvents();
+            if(!window.grab().save(dir.filePath("center-search-compact.png"))) return 1;
+            window.close(); window.resize(1000,660); window.choose(0,"");
+            qInfo("LUMEN_CENTER_PREVIEWS=pass");
+        }
         qInfo("LUMEN_CENTER_NATIVE_UI=pass (23 actions, categories, search, safe click)");
         if(waylandTest) {
             window.show();
