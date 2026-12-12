@@ -41,3 +41,5 @@ Use [RC6 physical Live guide](RC6-PHYSICAL-QA.md) and [RC6 interactive installat
 ## Frozen candidate identity and operator handoff
 
 ISO SHA256: `507e70b95ecf91d982827a495e1a0475315fd0bdd6aa99cf369425fe82721b92`. [Consolidated regression 48977744682](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48977744682) passed on this exact artifact. [Single Portuguese operator checklist](RC6-TESTES-FINAIS-PTBR.md) collects all remaining manual results in one report. Production registry and key custody require owner decisions; the current artifact is engineering-only, not signed for production. Phase A remains open. Artifact retention is finite; preserve a verified local copy before expiration. No feature additions or automated reruns initiated.
+
+- First physical Live entry observed; dual-monitor stock panel, English Fedora welcome and transient external-display static reported. See RC6-ACCEPTANCE.md for observed evidence and source hypothesis. Hardware, branding/localization and multi-display behavior remain open; await diagnostics before fixing drivers or changing candidate. No new build.
