@@ -29,6 +29,7 @@ jobs:
           python3 qa/test-graphical-timer.py
           python3 qa/test-live-installer-paths.py
           python3 qa/refresh-rc61-live-stamps.py --self-test
+          python3 qa/test-live-signature-default.py --self-test
           while IFS= read -r -d '' file; do
             bash -n "$file"
           done < <(find qa features -type f -name '*.sh' -print0)

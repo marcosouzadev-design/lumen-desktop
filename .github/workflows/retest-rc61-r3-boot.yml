@@ -1,0 +1,75 @@
+name: Lumen Desktop - RC6.1 R3 boot QA retest (same ISO)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/retest-rc61-r3-boot.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc61-r3-boot-retest
+  cancel-in-progress: false
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi, uefi-disabled, secure]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate report parser and exact R3 artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 qa/test-live-signature-default.py --self-test
+          gh api repos/${{ github.repository }}/actions/artifacts/16640502855 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
+          cat artifact-origin.txt
+          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16640502855 49028601010 efdffa218fba4e845f984f30c3ff9ce1b8fe528d Lumen-RC61-ENGINEERING-x86_64 sha256:4c9e501287d5b69688d470dd3d48713c4a054699aad0151001fd4d23dcfa4643 false)
+          test "$(cat artifact-origin.txt)" = "$expected"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC61-ENGINEERING-x86_64
+          run-id: 49028601010
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify candidate
+        run: |
+          set -euo pipefail
+          cd iso
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC61-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - name: Prepare isolated firmware QA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-av-managed-017.py qa/test-live-apps.py qa/test-av-managed-017.py qa/test-live-signature-default.py
+          mkdir -p evidence
+          lscpu | tee evidence/host-cpu.txt
+      - name: Verify boot, security, MCE, apps and absence of bundled AV
+        run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-RC61-ENGINEERING-x86_64.iso evidence --signature --optional-av --native-live
+      - name: Verify original candidate remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC61-R3-boot-retest-${{ matrix.mode }}
+          path: |
+            artifact-origin.txt
+            iso/SHA256SUMS
+            evidence/*.png
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: warn
+          retention-days: 14
