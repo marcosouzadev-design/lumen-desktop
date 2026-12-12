@@ -10,6 +10,8 @@ session_trial = os.environ.get("LUMEN_QA_INSTALLED_SESSION") == "1"
 assert not session_trial or baked_trial
 native_default_trial = os.environ.get("LUMEN_QA_NATIVE_DEFAULT") == "1"
 assert not native_default_trial or session_trial
+backup_trial = os.environ.get("LUMEN_QA_BACKUP_RUNTIME") == "1"
+assert not backup_trial or session_trial
 appearance_trial = os.environ.get("LUMEN_QA_APPEARANCE") == "1"
 assert not appearance_trial or session_trial
 center_trial = os.environ.get("LUMEN_QA_CENTER_UI") == "1"
@@ -432,6 +434,15 @@ if session_trial:
         post_fixture=post_fixture.replace(marker,marker+'print("QA_SIGNATURE_FIRST_LOGIN=pass",flush=True)\n',1)
         # No fixture writes the user's panel configuration or theme.
         assert 'evaluate(pathlib.Path("/usr/share/lumen/layout.js").read_text())' not in post_fixture
+    if backup_trial:
+        backup_source=pathlib.Path(__file__).with_name("verify-backup-runtime.py").read_text()
+        compile(backup_source,"verify-backup-runtime.py","exec")
+        post_fixture += "\ncat > /etc/lumen-qa/backup.py <<'QA_BACKUP_PY'\n" + backup_source + "QA_BACKUP_PY\n"
+        post_fixture += "chmod 0644 /etc/lumen-qa/backup.py\nrestorecon /etc/lumen-qa/backup.py\n"
+        backup_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
+        assert session_probe.count(backup_anchor)==1
+        backup_command=backup_anchor.replace("python3 /etc/lumen-qa/session-test.py","systemd-run --user --wait --pipe --collect --quiet -- /usr/bin/python3 /etc/lumen-qa/backup.py")
+        session_probe=session_probe.replace(backup_anchor,backup_anchor+backup_command,1)
     if appearance_trial:
         appearance = pathlib.Path(__file__).with_name("verify-appearance-runtime.py").read_text()
         compile(appearance, "verify-appearance-runtime.py", "exec")

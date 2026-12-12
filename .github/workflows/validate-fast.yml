@@ -72,4 +72,6 @@ jobs:
           python3 qa/test-maintenance-product.py "$tmp/lumen-build"
           bash qa/prepare-optional-av.sh "$tmp/lumen-build"
           python3 qa/test-optional-av-source.py "$tmp/lumen-build"
+          bash qa/prepare-vm-center.sh "$tmp/lumen-build"
+          python3 qa/test-vm-center.py "$tmp/lumen-build"
           python3 "$tmp/lumen-build/tests/test_source.py"
