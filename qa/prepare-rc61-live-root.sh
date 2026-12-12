@@ -23,14 +23,27 @@ for base in ("usr/lib/systemd/system","etc/systemd/system"):
             print("RC61_UPDATE_CONDITION",str(p.relative_to(root)))
             assert name in known, "Review additional offline maintenance: "+name
 PY
-# Use the guest's matching tools, without host filesystem mounts or network.
-# ldconfig -X preserves library symlinks. Only offline maintenance on this image.
-unshare --net chroot "$root" /usr/bin/bash -euc '
+# R2: systemd offline tools require a working procfs for path/fd resolution.
+# Create a fresh PID/mount/network namespace; never bind host /proc, /sys or /dev.
+# Mount propagation is private and the proc mount disappears with the namespace.
+test -d "$root/proc" && test ! -L "$root/proc"
+if mountpoint -q "$root/proc"; then echo "Unexpected existing proc mount" >&2; exit 1; fi
+uname -r
+unshare --mount --pid --fork --net --propagation private --mount-proc="$root/proc" chroot "$root" /usr/bin/bash -euc '
+    test -r /proc/self/mountinfo
+    test -d /proc/self/fd
+    echo RC61_OFFLINE_PROC=pass
+    systemd-hwdb --version
+    # ldconfig -X preserves library symlinks. Only offline maintenance on this image.
     export LC_ALL=C.UTF-8
     locale -a | grep -Eix "pt_BR\.(utf8|utf-8)"
     # Package-installed definitions may require these standard offline caches.
     if test -f /usr/lib/systemd/system/systemd-sysusers.service; then systemd-sysusers; fi
-    if test -f /usr/lib/systemd/system/systemd-hwdb-update.service; then systemd-hwdb update; fi
+    if test -f /usr/lib/systemd/system/systemd-hwdb-update.service; then
+        systemd-hwdb update
+        test -s /etc/udev/hwdb.bin
+        stat -c "RC61_HWDB_BYTES=%s" /etc/udev/hwdb.bin
+    fi
     if test -f /usr/lib/systemd/system/systemd-journal-catalog-update.service; then journalctl --update-catalog; fi
     ldconfig -X
     test -s /etc/ld.so.cache
@@ -39,6 +52,7 @@ unshare --net chroot "$root" /usr/bin/bash -euc '
     grep -q "libQt6Core.so.6" /tmp/lumen-ld-cache-readback
     rm /tmp/lumen-ld-cache-readback
 '
+if mountpoint -q "$root/proc"; then echo "Unexpected leaked proc mount" >&2; exit 1; fi
 # In the Live filesystem only, implement Fedora Live compose marker fix.
 # Preserve normal vendor conditions, including rebuilding for absent cache or future /usr changes.
 python3 - "$root" <<'PY'
