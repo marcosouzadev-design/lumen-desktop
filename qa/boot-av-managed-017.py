@@ -29,6 +29,16 @@ if optional_av:
     s=s.replace("clamscan --version\n","")
     s=s.replace('python3 "$dir/APPS.PY"','LUMEN_QA_OPTIONAL_AV=1 python3 "$dir/APPS.PY"')
     p.write_text(s)
+if '--native-live' in sys.argv[4:]:
+    p=media/'qa.sh'
+    s=p.read_text()
+    s=s.replace('set -u\n','set -u\nexport LC_ALL=C.UTF-8\n',1)
+    anchor='python3 "$dir/APPS.PY"'
+    assert s.count(anchor)==1
+    # Must run before the prior opt-in Signature application and any app tests.
+    line=next(line for line in s.splitlines() if anchor in line)
+    s=s.replace(line,'python3 "$dir/NATIVE.PY"\nprintf \'QA_NATIVE_RC=%s\\n\' "$?"\n'+line,1)
+    p.write_text(s)
 disk = out/'qa-media.img'
 with disk.open('wb') as fd:
     fd.truncate(32*1024*1024)
@@ -36,6 +46,9 @@ subprocess.run(['mkfs.vfat','-n','LUMENQA',str(disk)],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(media/'qa.sh'),'::QA.SH'],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-live-apps.py')),'::APPS.PY'],check=True)
 subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('verify-optional-av-base.py' if optional_av else 'test-av-managed-017.py')),'::MANAGED.PY'],check=True)
+native_live = '--native-live' in sys.argv[4:]
+if native_live:
+    subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-live-signature-default.py')),'::NATIVE.PY'],check=True)
 signature_trial = mode == 'secure' and '--signature' in sys.argv[4:]
 if signature_trial:
     subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-signature-runtime.py')),'::SIGN.PY'],check=True)
@@ -125,6 +138,7 @@ try:
     elif mode=='uefi': required.append("SECURE=This system doesn't support Secure Boot")
     elif mode=='bios': required.append('SECURE=EFI variables are not supported on this system')
     if signature_trial: required += ['SIGNATURE_RUNTIME=pass','SIGNATURE_RUNTIME_RC=0']
+    if native_live: required += ['QA_NATIVE_RC=0','QA_LIVE_NATIVE_FIRST_APPEARANCE=pass','QA_LIVE_PTBR_SESSION=pass','QA_LIVE_BRANDING=pass','QA_LIVE_LDCONFIG_CONDITION_SKIP=pass']
     lines=set(report.splitlines())
     if 'MCE_GUARD=yes' not in lines:
         raise RuntimeError('Missing effective mcelog CPU compatibility guard')

@@ -43,7 +43,11 @@ protected_hash() {
   test "${#stores[@]}" -gt 0
   sudo tar --sort=name --format=pax --pax-option='delete=atime,delete=ctime,exthdr.name=%d/PaxHeaders/%f' --numeric-owner --xattrs --xattrs-include='*' --acls --selinux -C "$p" -cf - "${stores[@]}" | sha256sum | awk '{print $1}'
 }
+# RC6.1: offline maintenance only for the disposable Live root; protected stores hashed.
 protected_hash "$root" > reports/protected-stores-before.sha256
+if [[ "${LUMEN_RC61_LIVE:-0}" == 1 ]]; then
+  sudo bash "$(dirname "$(realpath "$0")")/prepare-rc61-live-root.sh" "$root" 2>&1 | tee reports/rc61-live-offline.txt
+fi
 # Split only paths whose desired labels conflict; never mutate a protected inode.
 helper=$(dirname "$(realpath "$0")")/detach-live-hardlinks-017.py
 sudo podman run --rm --privileged --security-opt label=disable \
@@ -154,6 +158,20 @@ for name in ("lumen-install","liveinst"):
     assert os.getxattr(p,"security.selinux").decode().split(":")[2]=="bin_t", name
 assert (root/"usr/bin/liveinst").samefile(root/"usr/sbin/liveinst") or (root/"usr/bin/liveinst").read_bytes()==(root/"usr/sbin/liveinst").read_bytes()
 print("RC1_GUI_COMPRESSED=pass")
+PY
+fi
+if [[ "${LUMEN_RC61_LIVE:-0}" == 1 ]]; then
+  sudo python3 - "$work/verify" <<'PY' | tee reports/rc61-live-compressed.txt
+import pathlib,sys,os
+root=pathlib.Path(sys.argv[1])
+assert (root/"etc/locale.conf").read_text()=="LANG=pt_BR.UTF-8\n"
+assert (root/"etc/ld.so.cache").stat().st_size>0
+for name,label in [("etc/.updated","etc_runtime_t"),("var/.updated","etc_runtime_t"),("etc/ld.so.cache","ld_so_cache_t")]:
+    p=root/name
+    assert os.getxattr(p,"security.selinux").decode().split(":")[2]==label,name
+    if name.endswith(".updated"): assert p.stat().st_mtime_ns==(root/"usr").stat().st_mtime_ns,name
+assert 'NAME="Lumen Desktop"' in (root/"usr/lib/os-release").read_text().splitlines()
+print("RC61_LIVE_COMPRESSED=pass")
 PY
 fi
 protected_hash "$work/verify" > reports/protected-stores-compressed.sha256

@@ -4,6 +4,20 @@ import os,pathlib,shutil,subprocess
 assert os.getuid()!=0 and "rd.live.image" in pathlib.Path("/proc/cmdline").read_text().split()
 assert os.environ.get("XDG_SESSION_TYPE")=="wayland"
 assert pathlib.Path("/usr/share/lumen/branding/aurora-dark.svg").is_file()
+# QA command output uses LC_ALL=C; verify the actual desktop process environment.
+pid=subprocess.check_output(["pgrep","-u",str(os.getuid()),"-x","plasmashell"],text=True).strip()
+assert pid.isdigit(),pid
+env=dict(x.split(b"=",1) for x in (pathlib.Path("/proc")/pid/"environ").read_bytes().split(b"\0") if b"=" in x)
+lang=env.get(b"LC_ALL") or env.get(b"LC_MESSAGES") or env.get(b"LANG",b"")
+assert lang.lower().replace(b"-",b"")==b"pt_br.utf8",lang
+print("QA_LIVE_PTBR_SESSION=pass")
+assert '"Lumen Desktop"' in next(x for x in pathlib.Path("/etc/os-release").read_text().splitlines() if x.startswith("NAME="))
+print("QA_LIVE_BRANDING=pass")
+def prop(name):
+    return subprocess.check_output(["systemctl","show","ldconfig.service","-p",name,"--value"],text=True).strip()
+assert pathlib.Path("/etc/ld.so.cache").stat().st_size>0
+assert prop("ConditionResult")=="no" and prop("ExecMainStartTimestampMonotonic")=="0", "ldconfig executed or was not condition-skipped"
+print("QA_LIVE_LDCONFIG_CONDITION_SKIP=pass")
 qdbus=shutil.which("qdbus6") or shutil.which("qdbus-qt6") or "/usr/lib64/qt6/bin/qdbus"
 # No application of layout or wallpaper: read existing shell state only.
 source="""
