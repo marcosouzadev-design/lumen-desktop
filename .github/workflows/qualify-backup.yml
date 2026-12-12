@@ -1,0 +1,25 @@
+name: Lumen Desktop - next candidate local backup functional qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-backup.yml'
+permissions:
+  contents: read
+jobs:
+  restic-roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install test-only Restic
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends restic
+          restic version
+      - name: Actual encrypted local backup, restore and integrity check
+        run: |
+          python3 qa/test-backup-restic.py

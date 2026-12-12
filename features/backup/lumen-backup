@@ -1,0 +1,159 @@
+#!/usr/bin/python3
+"""Local encrypted Restic backup and non-overwriting restore for regular users."""
+import contextlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+
+class Cancel(Exception):
+    pass
+
+def dialog(*args):
+    p = subprocess.run(["kdialog", *args], text=True, stdout=subprocess.PIPE)
+    if p.returncode:
+        raise Cancel()
+    return p.stdout.rstrip("\n")
+
+def notify(message):
+    subprocess.run(["kdialog", "--title", "Lumen Backup", "--msgbox", message], check=False)
+
+def error(message):
+    subprocess.run(["kdialog", "--title", "Lumen Backup", "--error", message], check=False)
+
+def directory(prompt):
+    notify(prompt)
+    chosen = dialog("--getexistingdirectory", str(pathlib.Path.home()))
+    if not chosen:
+        raise Cancel()
+    p = pathlib.Path(chosen).resolve(strict=True)
+    if not p.is_dir() or p == pathlib.Path("/") or not os.access(p, os.R_OK | os.X_OK):
+        raise ValueError("Diretório inválido ou inacessível.")
+    return p
+
+def disjoint(a, b):
+    return a != b and not a.is_relative_to(b) and not b.is_relative_to(a)
+
+def require_empty(p):
+    if any(p.iterdir()):
+        raise ValueError("Selecione uma pasta vazia. Nenhum conteúdo será substituído.")
+
+def require_repo(p):
+    if not (p / "config").is_file() or (p / "config").is_symlink():
+        raise ValueError("Repositório Restic local não encontrado. Use a opção de criação para uma pasta vazia.")
+
+@contextlib.contextmanager
+def password_fd(password):
+    # Linux anonymous RAM-backed file: no secret in argv, environment, disk or logs.
+    if not password:
+        raise ValueError("A senha não pode ficar vazia.")
+    fd = os.memfd_create("lumen-backup-password", os.MFD_CLOEXEC)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(os.dup(fd), "wb") as f:
+            f.write(password.encode("utf-8") + b"\n")
+        os.lseek(fd, 0, os.SEEK_SET)
+        yield fd
+    finally:
+        os.close(fd)
+
+def restic(repo, password, args, *, capture=False):
+    # Only a local, absolute repository path selected through the UI.
+    assert repo.is_absolute()
+    env = {k:v for k,v in os.environ.items() if not k.startswith("RESTIC_")}
+    with password_fd(password) as fd:
+        cmd = ["restic", "--repo", str(repo), "--password-file", f"/proc/self/fd/{fd}", *args]
+        if capture:
+            p = subprocess.run(cmd, env=env, pass_fds=(fd,), text=True, capture_output=True)
+            if p.returncode != 0:
+                raise RuntimeError("Não foi possível consultar o repositório. Confira a senha e a pasta.")
+            return p.stdout
+        with tempfile.TemporaryDirectory(prefix="lumen-backup-") as tmp:
+            log = pathlib.Path(tmp) / "resultado.txt"
+            with log.open("w", encoding="utf-8") as f:
+                p = subprocess.run(cmd, env=env, pass_fds=(fd,), stdout=f, stderr=subprocess.STDOUT)
+                f.write(f"\nCódigo de retorno: {p.returncode}\n")
+                if p.returncode:
+                    f.write("Operação não concluída com sucesso. Confira o relatório.\n")
+            subprocess.run(["kdialog", "--title", "Lumen Backup — resultado", "--textbox", str(log), "780", "500"], check=False)
+            if p.returncode:
+                raise RuntimeError("O Restic retornou erro. Não considere esta operação concluída.")
+        return None
+
+def snapshot_menu(raw):
+    snapshots = json.loads(raw)
+    if not isinstance(snapshots, list) or not snapshots:
+        raise ValueError("Nenhuma cópia disponível no repositório.")
+    choices = []
+    ids = set()
+    for s in sorted(snapshots, key=lambda x: x.get("time", ""), reverse=True):
+        ident = s.get("id", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", ident) or ident in ids:
+            raise ValueError("Identificador de cópia inválido.")
+        ids.add(ident)
+        paths = ", ".join(str(p) for p in s.get("paths", []))
+        choices.extend([ident, f"{s.get('time','')} | {paths[:180]} | {ident[:8]}"])
+    chosen = dialog("--menu", "Selecione a cópia a restaurar", *choices)
+    if chosen not in ids:
+        raise Cancel()
+    return chosen
+
+def main():
+    if os.getuid() == 0:
+        raise ValueError("Execute como usuário comum, sem sudo.")
+    if "rd.live.image" in pathlib.Path("/proc/cmdline").read_text().split():
+        raise ValueError("Backup e restauração estão disponíveis após instalar o Lumen.")
+    if not shutil.which("restic") or not shutil.which("kdialog"):
+        raise ValueError("Restic ou KDialog não está disponível.")
+    action = dialog("--menu", "Lumen Backup | Cópias criptografadas locais",
+                    "init", "Criar repositório em pasta vazia",
+                    "backup", "Fazer backup de uma pasta",
+                    "restore", "Restaurar cópia em nova pasta",
+                    "check", "Verificar integridade do repositório")
+    if action not in {"init", "backup", "restore", "check"}:
+        raise Cancel()
+    repo = directory("Selecione a pasta do repositório Restic. Prefira uma unidade externa e mantenha a senha em local seguro.")
+    if action == "init":
+        require_empty(repo)
+        dialog("--warningyesno", "Criar um repositório criptografado nesta pasta vazia?\n" + str(repo))
+        password = dialog("--password", "Senha do novo repositório (não é recuperável se perdida)")
+        if not password or password != dialog("--password", "Confirme a senha do repositório"):
+            raise ValueError("As senhas não correspondem ou estão vazias.")
+        require_empty(repo)
+        restic(repo, password, ["init"])
+        notify("Repositório criado. Guarde a senha; ela não é armazenada pelo Lumen.")
+        return
+    require_repo(repo)
+    password = dialog("--password", "Senha do repositório Restic")
+    if action == "backup":
+        source = directory("Selecione a pasta de arquivos pessoais que deseja copiar.")
+        if not disjoint(repo, source):
+            raise ValueError("A origem e o repositório não podem conter um ao outro.")
+        dialog("--warningyesno", f"Origem: {source}\nRepositório: {repo}\nCopiar arquivos desta pasta? Outros sistemas de arquivos montados dentro dela não serão copiados.")
+        restic(repo, password, ["backup", "--one-file-system", "--", str(source)])
+        notify("Backup concluído. Faça um teste de restauração.")
+    elif action == "check":
+        dialog("--yesno", "Verificar estrutura e ler todos os dados do repositório? Pode demorar.")
+        restic(repo, password, ["check", "--read-data"])
+        notify("Verificação de integridade concluída.")
+    elif action == "restore":
+        snapshot = snapshot_menu(restic(repo, password, ["snapshots", "--json"], capture=True))
+        destination = directory("Selecione uma pasta para receber uma NOVA subpasta de restauração. Os arquivos existentes não serão sobrescritos.")
+        if not disjoint(repo, destination):
+            raise ValueError("A restauração não pode ocorrer dentro do repositório ou em pasta que o contenha.")
+        dialog("--warningyesno", f"Restaurar a cópia {snapshot[:8]} em uma nova subpasta de {destination}?\nNenhum arquivo existente será substituído.")
+        target = pathlib.Path(tempfile.mkdtemp(prefix="Lumen-restauracao-", dir=destination))
+        restic(repo, password, ["restore", snapshot, "--target", str(target)])
+        notify("Restauração concluída em:\n" + str(target))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Cancel:
+        pass
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        error(str(exc))
+        raise SystemExit(2)
