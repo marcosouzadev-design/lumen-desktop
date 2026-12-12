@@ -1,0 +1,58 @@
+name: Lumen Desktop - frozen RC6 physical blocker inspection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-rc6-live.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc6-live-inspection
+  cancel-in-progress: false
+jobs:
+  inspect-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC6-ENGINEERING-x86_64
+          run-id: 48926920136
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Inspect exact frozen Live filesystem without executing guest code
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          image=iso/Lumen-RC6-ENGINEERING-x86_64.iso
+          echo "507e70b95ecf91d982827a495e1a0475315fd0bdd6aa99cf369425fe82721b92  $image" | sha256sum -c -
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools
+          xorriso -osirrox on -indev "$image" -extract /LiveOS/squashfs.img live.squashfs
+          unsquashfs -s live.squashfs | tee evidence/squashfs.txt
+          unsquashfs -ll live.squashfs > tree.txt
+          # Only selected non-secret paths; exclude protected payload stores.
+          grep -E 'squashfs-root/(etc/(ld.so.cache|\.updated|locale.conf|vconsole.conf|skel(/|$)|xdg/(kdeglobals|plasmarc|plasma-org.kde.plasma.desktop-appletsrc))|var/\.updated|usr$|usr/lib/locale/|usr/share/locale/pt_BR/LC_MESSAGES/|usr/share/plasma/look-and-feel/org.lumen.signature.desktop/|usr/share/wallpapers/|usr/lib/systemd/system/[^ /]*(live|ldconfig|update-done)[^ /]*|usr/libexec/[^ /]*(live|livesys)[^ /]*|home/liveuser/\.config/)' tree.txt > evidence/selected-tree.txt || true
+          grep -E 'squashfs-root/(etc/(ld.so.cache|\.updated|locale.conf)|var/\.updated|usr$)' evidence/selected-tree.txt || true
+          for file in etc/locale.conf etc/vconsole.conf etc/.updated var/.updated etc/xdg/kdeglobals etc/xdg/plasmarc etc/xdg/plasma-org.kde.plasma.desktop-appletsrc etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc etc/skel/.config/kdeglobals home/liveuser/.config/plasma-org.kde.plasma.desktop-appletsrc usr/lib/systemd/system/ldconfig.service usr/lib/systemd/system/livesys.service usr/lib/systemd/system/livesys-late.service usr/share/plasma/look-and-feel/org.lumen.signature.desktop/contents/defaults usr/share/plasma/look-and-feel/org.lumen.signature.desktop/contents/layouts/org.kde.plasma.desktop-layout.js; do
+            printf '\n=== %s ===\n' "$file"
+            if ! unsquashfs -cat live.squashfs "$file"; then echo "absent or unreadable"; fi
+          done | tee evidence/config-readback.txt
+          if unsquashfs -cat live.squashfs etc/ld.so.cache > cache.bin; then
+            stat -c 'LD_CACHE_BYTES=%s' cache.bin | tee evidence/cache.txt
+            sha256sum cache.bin >> evidence/cache.txt
+          else
+            echo 'LD_CACHE_ABSENT_OR_UNREADABLE' | tee evidence/cache.txt
+          fi
+          echo "507e70b95ecf91d982827a495e1a0475315fd0bdd6aa99cf369425fe82721b92  $image" | sha256sum -c -
+          echo "RC6_LIVE_INSPECTION=complete; diagnostic only"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RC6-Live-physical-blocker-inspection
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
