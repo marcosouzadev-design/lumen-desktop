@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC6 integrated engineering candidate
+name: Lumen Desktop - RC6 integrated engineering candidate R2
 
 on:
   workflow_dispatch:
@@ -90,7 +90,8 @@ jobs:
           sudo podman run --rm --network=none --entrypoint /bin/bash \
             -v "$signature:/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:ro" \
             "$pinned" -ec 'set -o pipefail; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-global-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-global-packages.txt; echo LUMEN_NATIVE_DEFAULT_PREFLIGHT=pass' 2>&1 | tee ../reports/signature-default-preflight.txt
-          bash ../qa/build-center-fedora.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
+          bash ../qa/build-center-matched.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
+          grep -Fx QA_CENTER_PRISTINE_RUNTIME=pass ../reports/center-build.txt
           sudo podman build --pull=never --build-arg "BASE=$pinned" -t localhost/lumen-desktop:0.1 -f Containerfile . 2>&1 | tee ../reports/payload-build.txt
           sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
           sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-backup; test -s /usr/libexec/lumen/lumen-backup.py; python3 -c "compile(open(\"/usr/libexec/lumen/lumen-backup.py\").read(), \"lumen-backup.py\", \"exec\")"; restic version; grep -Fx "    backup) launch lumen-backup;;" /usr/bin/lumen-center; grep -F "launch virt-manager --connect qemu:///session" /usr/bin/lumen-center; echo LUMEN_BACKUP_PAYLOAD=pass' | tee ../reports/backup-payload.txt
@@ -233,7 +234,7 @@ jobs:
           python3 -m py_compile qa/boot-av-managed-017.py qa/test-live-apps.py qa/test-av-managed-017.py
           mkdir -p evidence
           lscpu | tee evidence/host-cpu.txt
-      - name: Verify boot, security, MCE, apps and offline managed AV
+      - name: Verify boot, security, MCE, apps and absence of bundled AV
         run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-RC6-ENGINEERING-x86_64.iso evidence --signature --optional-av
       - uses: actions/upload-artifact@v4
         if: always()
