@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC6.1 R2 reuse raw ISO and qualify
+name: Lumen Desktop - RC6.1 R3 reuse raw ISO and qualify
 
 on:
   workflow_dispatch:
@@ -48,6 +48,7 @@ jobs:
           bash -n qa/prepare-rc61-live-root.sh
           bash -n qa/relabel-live-root.sh
           python3 qa/test-live-installer-paths.py
+          python3 qa/refresh-rc61-live-stamps.py --self-test
           test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 53687091200
       - name: Finalize Live labels and verify compressed filesystem and boot structure
         run: LUMEN_OPTIONAL_AV=1 LUMEN_RC1_GUI=1 LUMEN_RC61_LIVE=1 bash qa/finalize-managed-017.sh original/Lumen-RC61-RAW-x86_64.iso output/Lumen-RC61-ENGINEERING-x86_64.iso

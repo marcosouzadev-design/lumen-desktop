@@ -67,6 +67,10 @@ bash "$(dirname "$(realpath "$0")")/relabel-live-root.sh" "$root"
 if [[ "${LUMEN_RC1_GUI:-0}" == 1 ]]; then
   sudo python3 "$(dirname "$(realpath "$0")")/patch-live-installer-r4.py" "$root" 2>&1 | tee reports/rc1-gui-patch.txt
 fi
+# Refresh markers only after relabeling, hardlink detachment and launcher patch.
+if [[ "${LUMEN_RC61_LIVE:-0}" == 1 ]]; then
+  sudo python3 "$(dirname "$(realpath "$0")")/refresh-rc61-live-stamps.py" "$root" | tee reports/rc61-final-stamps.txt
+fi
 protected_hash "$root" > reports/protected-stores-after.sha256
 cmp reports/protected-stores-before.sha256 reports/protected-stores-after.sha256
 # Recompress preserving xattrs, owner IDs, modes and remaining hardlinks.
@@ -169,7 +173,12 @@ assert (root/"etc/ld.so.cache").stat().st_size>0
 for name,label in [("etc/.updated","etc_runtime_t"),("var/.updated","etc_runtime_t"),("etc/ld.so.cache","ld_so_cache_t")]:
     p=root/name
     assert os.getxattr(p,"security.selinux").decode().split(":")[2]==label,name
-    if name.endswith(".updated"): assert p.stat().st_mtime_ns==(root/"usr").stat().st_mtime_ns,name
+    if name.endswith(".updated"):
+        actual=p.stat().st_mtime_ns
+        want=(root/"usr").stat().st_mtime_ns
+        assert actual==want, f"{name}: stamp={actual} usr={want}"
+        assert f"TIMESTAMP_NSEC={want}" in p.read_text().splitlines(), name
+        print(f"RC61_PACKED_STAMP {name}={actual} usr={want}")
 assert 'NAME="Lumen Desktop"' in (root/"usr/lib/os-release").read_text().splitlines()
 print("RC61_LIVE_COMPRESSED=pass")
 PY
