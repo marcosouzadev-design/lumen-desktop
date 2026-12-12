@@ -1,6 +1,6 @@
 # Production update channel — release gate
 
-Status: private QA approved on integrated RC5 (48910321141); production publication NOT authorized or configured.
+Status: private QA approved on frozen RC6 (48977744682); production publication NOT authorized or configured.
 
 ## Required before activation
 
@@ -15,3 +15,5 @@ Status: private QA approved on integrated RC5 (48910321141); production publicat
 No credentials, public key fingerprint, permanent registry URL or production signature are asserted by this document. No change to installed RC1 trust configuration is made.
 
 RC5 private fixture evidence: https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48910321141/artifacts/16590840727 . Four boots, unsigned rejection, signed upgrade and exact rollback verified. Production registry and signing-key custody still require owner approval; do not reuse QA credentials.
+
+RC6 private evidence: https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48977744682/artifacts/16620350358 . Proposed registry for owner review: `ghcr.io/marcosouzadev-design/lumen-desktop` (proposal only; availability, access, exact repository identity, attachment support and publication rights not verified). Prefer protected, controlled signing with private key outside repository and chat; public key fingerprint reviewed independently. Do not create a production channel or promote any digest until authorized. The frozen engineering ISO is not a production signed release and cannot imply approved update trust.

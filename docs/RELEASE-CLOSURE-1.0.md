@@ -6,7 +6,7 @@ This is the active execution plan for closing Phase A and preparing final accept
 
 - RC6 R2 [48926920136](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48926920136) passed all nine integrated jobs; [frozen engineering artifact 16599847173](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48926920136/artifacts/16599847173). All original ISO verification gates passed. RC5 is the fallback reference, not the active candidate. No automatic RC7; no new build without an identified blocker.
 - Fix product blockers in one grouped change set where possible. QA-only failures: fix the harness, retest affected gate against the same exact ISO. Source-only checks first; verify compiled binaries on pristine runtime before expensive build. No parallel duplicate builds, no repeat of unchanged successful diagnostic scopes.
-- Begin independent final-preparation work now, without declaring Phase A passed or waiving final approval. Operator can already use RC5 Live/VM to learn the flow and identify hardware issues; repeat required tests on final candidate.
+- Begin independent final-preparation work now, without declaring Phase A passed or waiving final approval. Operator should use the exact frozen RC6 Live/VM artifact for the current manual evidence; repeat affected gates if the final release artifact changes.
 - Functional changes after freeze require an identified blocker, affected-gate list and rationale. Cosmetic additions, new extras and optional AV installation go to post-1.0 backlog; original AV deferral remains unchanged. Do not defer an original release requirement without explicit owner agreement. Upstream installer branding is a known open item; cosmetic-only treatment requires owner agreement if part of the approved visual scope.
 - No promotion, production secret or registry publication without owner approval and independent verification. Never weaken Secure Boot, SELinux, LUKS2, firewall, sandbox or signature policy to pass tests.
 
@@ -17,16 +17,16 @@ This is the active execution plan for closing Phase A and preparing final accept
 | RC6 integrated build | PASS: RC6 R2 all nine gates, Qt matched and pristine runtime passed | Closed for this exact engineering artifact |
 | Backup and VM Center dispatch | RC6 installed real Restic 0.19.1 roundtrip, wrong password, restore preservation and menu process passed; VM source dispatch passed | Operator: complete UI flow and verify session connection |
 | Full interactive installer and OOBE | RC6 launcher/cancel passed, disk unchanged; automated install and two LUKS2 boots passed; full UI not tested | Operator: fresh isolated VM unencrypted + encrypted, first boot and account setup; no production disk |
-| Desktop essential functions | RC5 first-login Signature, Center, KRunner, overview passed | CI: final regression; operator: global menu in supported apps, gestures, essential settings, backup and VM UI |
-| Compatibility | RC5 Wine independent PE and sandbox, KVM transient guest passed | final regression plus operator representative Windows apps/games and Windows guest using licensed media; record unsupported apps |
-| Security | RC5 signed four boots, negative signature tests, rollback, Secure Boot, SELinux, firewall, immutable root and LUKS2 passed | final candidate consolidated regression; signed/encrypted and user data/rollback cases per production plan |
-| Physical performance | RC6 VM 11.698 s; median 1,404,388 KiB (~1.438 decimal GB); RAM target not met | operator: real hardware GPU, Wi-Fi, audio, input/power/suspend, installed boot <=15 s and idle <1 decimal GB; diagnose measured blockers, no arbitrary service disablement |
+| Desktop essential functions | RC6 consolidated regression PASS: native Signature, Center, KRunner, overview and KVM | Operator: global menu in supported apps, gestures, essential settings, backup and VM UI |
+| Compatibility | RC6 Wine independent PE and sandbox, KVM transient guest PASS | Operator: representative Windows apps/games and Windows guest using licensed media; record unsupported apps |
+| Security | RC6 private signed four boots, negative signature tests and exact rollback PASS; integrated Secure Boot, SELinux, firewall, immutable root and LUKS2 passed | Production-channel and combined signed/encrypted, interruption, rotation and recovery gates remain open per production plan |
+| Physical performance | RC6 VM 8.185–11.698 s; idle 1,404,388–1,575,532 KiB (~1.438–1.613 decimal GB); RAM target not met | operator: real hardware GPU, Wi-Fi, audio, input/power/suspend, installed boot <=15 s and idle <1 decimal GB; diagnose measured blockers, no arbitrary service disablement |
 | Permanent updates | private QA approved; production not configured | owner: permanent registry identity and protected signing custody; CI/owner: verify release digest, trust, rotation/recovery |
 | Final release | no production approval | final signed ISO and checksum, docs, known issues, full required evidence, owner acceptance |
 
 ## Execution lanes in parallel
 
-1. CI: RC6 integrated gates closed; run one consolidated regression against fixed run/artifact (signed updates, desktop + KVM combined, Wine/sandbox independent). Record ISO SHA256 from each job; reuse integrated results. No duplicate build. Remaining production/encrypted signed-update and physical/manual gates are not implied by this regression.
+1. CI: RC6 integrated 9/9 and consolidated regression 3/3 PASS. All three jobs verified the same ISO SHA256. Stop unchanged engineering regression loops; no new workflow or build until a specific blocker or production qualification requires it. Remaining production/encrypted signed-update and physical/manual gates are not implied by this regression.
 2. Operator: start safe physical Live and manual VM checks using guides. No installation on existing Windows SSDs. Real installed final checks depend on spare isolated storage or VM; physical performance requires physical installed system.
 3. Release readiness: record exact candidate checksum, support limits, installation/recovery instructions, and prepare production trust decisions. No signing keys in source or QA reuse.
 
@@ -37,3 +37,7 @@ Phase A: integrated candidate passes, essential implementation gaps resolved and
 ## Operator evidence collection — current candidate
 
 Use [RC6 physical Live guide](RC6-PHYSICAL-QA.md) and [RC6 interactive installation guide](RC6-INTERACTIVE-QA.md). Report manual results together, not after each click. Keep Windows disks intact. Owner must approve permanent registry and signing custody separately; no private keys in chat. The final release remains gated by physical RAM/boot, interactive install, application coverage, agreed branding scope and production trust. CI success does not close these. Do not claim Phase A passed before manual evidence.
+
+## Frozen candidate identity and operator handoff
+
+ISO SHA256: `507e70b95ecf91d982827a495e1a0475315fd0bdd6aa99cf369425fe82721b92`. [Consolidated regression 48977744682](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48977744682) passed on this exact artifact. [Single Portuguese operator checklist](RC6-TESTES-FINAIS-PTBR.md) collects all remaining manual results in one report. Production registry and key custody require owner decisions; the current artifact is engineering-only, not signed for production. Phase A remains open. Artifact retention is finite; preserve a verified local copy before expiration. No feature additions or automated reruns initiated.

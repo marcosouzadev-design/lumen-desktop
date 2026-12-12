@@ -16,7 +16,7 @@ Live memory and startup measurements are diagnostic only; they cannot qualify th
 $iso = Get-Item -LiteralPath '.\Lumen-RC6-ENGINEERING-x86_64.iso'
 $expected = (Get-Content -LiteralPath '.\SHA256SUMS' -Raw).Trim().Split(' ',[System.StringSplitOptions]::RemoveEmptyEntries)[0]
 $actual = (Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA256).Hash
-if ($actual -ne $expected) { throw 'SHA256 mismatch; do not use this ISO' }
+if ($expected -ne '507e70b95ecf91d982827a495e1a0475315fd0bdd6aa99cf369425fe82721b92' -or $actual -ne $expected) { throw 'SHA256 mismatch; do not use this ISO' }
 'SHA256 OK'
 ```
 
