@@ -1,0 +1,57 @@
+name: Lumen Desktop - RC5 graphical launcher qualification R2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-rc5-gui-launch.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc5-gui-launch
+  cancel-in-progress: false
+jobs:
+  gui-secure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-RC5-ENGINEERING-x86_64
+          run-id: 48896684393
+          github-token: ${{ github.token }}
+          path: iso
+      - name: Verify integrated ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-installer-gui-rc5.py
+      - name: Exercise shipped graphical launcher with no disk changes
+        run: python3 qa/boot-installer-gui-rc5.py secure iso/Lumen-RC5-ENGINEERING-x86_64.iso evidence
+      - name: Require actual R6 security and loopback evidence
+        run: |
+          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
+          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
+          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
+      - name: Verify original candidate remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC5-gui-launch-R2-evidence
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 14

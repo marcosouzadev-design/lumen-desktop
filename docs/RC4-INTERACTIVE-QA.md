@@ -32,3 +32,7 @@ Use a separate new blank VM disk (never reuse a real disk). Repeat the interacti
 Record pass/fail per step, screenshots (welcome, target, review, success, first boot, initial setup, desktop), exact ISO SHA, VM platform and observed errors. Only approve the actual verified scenarios. Automated Kickstart and LUKS tests do not substitute for these interactive runs.
 
 Physical Live test is separate: [RC4-PHYSICAL-QA.md](RC4-PHYSICAL-QA.md). Do not install to either internal Windows disk for this test.
+
+## RC5 candidate available
+
+Use [RC5 engineering ISO](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48896684393/artifacts/16584408931) and its own SHA256SUMS for subsequent manual qualification. Unlike RC4, RC5 passed automatic first-login Signature in the disposable installed QA account; verify that behavior manually after initial setup. The RC5 launcher qualification is still pending its isolated click correction. Do not treat this guide or automated results as a completed manual pass.
