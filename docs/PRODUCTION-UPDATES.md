@@ -1,6 +1,6 @@
 # Production update channel — release gate
 
-Status: private QA approved on integrated RC1; production publication NOT authorized or configured.
+Status: private QA approved on integrated RC5 (48910321141); production publication NOT authorized or configured.
 
 ## Required before activation
 
@@ -13,3 +13,5 @@ Status: private QA approved on integrated RC1; production publication NOT author
 7. Preserve the last verified working version and publish checksums, release notes and recovery instructions. Physical and interactive install gates remain separate.
 
 No credentials, public key fingerprint, permanent registry URL or production signature are asserted by this document. No change to installed RC1 trust configuration is made.
+
+RC5 private fixture evidence: https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/48910321141/artifacts/16590840727 . Four boots, unsigned rejection, signed upgrade and exact rollback verified. Production registry and signing-key custody still require owner approval; do not reuse QA credentials.
