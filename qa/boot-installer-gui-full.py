@@ -63,7 +63,7 @@ def key(k):
     rpc('human-monitor-command', **{'command-line': 'sendkey '+k+' 35'})
     time.sleep(.055)
 def type_text(t):
-    special={' ':'spc','/':'slash','-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
+    special={' ':'spc','/':('kp_divide' if os.environ.get('LUMEN_QA_FUSION2')=='1' else 'slash'),'-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
     for c in t:
         if c in special: k=special[c]
         elif c.isascii() and c.isalnum(): k='shift-'+c.lower() if c.isupper() else c
@@ -106,18 +106,20 @@ try:
     time.sleep(20)
     shot('05-second-confirmation')
     # Only the launch warning is accepted; no partitioning or install action.
-    # R2 screenshot shows Yes at (762,426) in 1280x800, already focused.
+    # RC7 launcher QA passed at (762,425); RC4 historical click remains (762,426).
+    warning_y=425 if os.environ.get('LUMEN_QA_FUSION2')=='1' else 426
     # The left-arrow key changed selection; use an explicit absolute click.
     dims=subprocess.check_output(['identify','-format','%wx%h',str(out/'05-second-confirmation.png')],text=True).strip()
     assert dims=='1280x800', 'Unexpected resolution; review screenshot instead of guessing'
     rpc('input-send-event',events=[
         {'type':'abs','data':{'axis':'x','value':round(762*32767/1279)}},
-        {'type':'abs','data':{'axis':'y','value':round(426*32767/799)}}])
+        {'type':'abs','data':{'axis':'y','value':round(warning_y*32767/799)}}])
     time.sleep(.4)
     rpc('input-send-event',events=[{'type':'btn','data':{'down':True,'button':'left'}}])
     time.sleep(.12)
     rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
     shot('05b-confirmation-click')
+    print(f'QA_FULL_LAUNCH_WARNING_CLICK=762,{warning_y}',flush=True)
     # Begin polling immediately: the guest may request Next as soon as WebUI
     # becomes ready. Do not wait 180 seconds before handling the first input.
     shot('06-authorized-launch')

@@ -1,0 +1,87 @@
+name: Lumen Desktop - RC7 interactive graphical install qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qualify-rc7-gui-full.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumen-rc7-gui-full
+  cancel-in-progress: false
+jobs:
+  gui-secure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate accessibility dispatch before ISO download
+        run: |
+          python3 -m py_compile qa/drive-installer-webui.py qa/gui_click_protocol.py qa/boot-installer-gui-full.py
+          python3 qa/test-gui-atspi-dispatch.py
+      - name: Gate report parser and exact RC7 artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 qa/test-live-fusion2.py --self-test
+          gh api repos/${{ github.repository }}/actions/artifacts/16685732557 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
+          cat artifact-origin.txt
+          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
+          test "$(cat artifact-origin.txt)" = "$expected"
+      - name: Download exact artifact with bounded retry and two SHA256 gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-integration.sh
+      - name: Verify candidate
+        run: |
+          set -euo pipefail
+          cd iso
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(cat SHA256SUMS)" = '6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso'
+          cat SHA256SUMS
+      - name: Prepare isolated QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/boot-installer-gui.py qa/drive-installer-webui.py
+          bash -n qa/check-installer-gui-live.sh
+      - name: Attempt complete graphical installation on a disposable virtual disk
+        env:
+          LUMEN_QA_GUI_FULL: '1'
+          LUMEN_QA_FUSION2: '1'
+        run: python3 qa/boot-installer-gui-full.py secure iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
+      - name: Require graphical install and first boot capture evidence
+        run: |
+          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
+          grep -Fx 'GUI_FULL_METHOD_DISPOSABLE_TARGET=pass' evidence/full-report.txt
+          grep -Fx 'GUI_FULL_REVIEW_DISPOSABLE_TARGET=pass' evidence/full-report.txt
+          grep -Fx 'GUI_FULL_INTERACTIVE_INSTALL=pass' evidence/full-report.txt
+          test -s evidence/12-installed-first-screen.png
+          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
+          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
+      - name: Verify original candidate remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC7-INTEGRATION-gui-full-evidence
+          path: |
+            artifact-origin.txt
+            iso/SHA256SUMS
+            evidence/*.txt
+            evidence/click-*.json
+            evidence/*.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 14
