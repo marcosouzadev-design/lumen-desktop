@@ -105,19 +105,21 @@ try:
     time.sleep(20)
     shot('05-second-confirmation')
     # Only the launch warning is accepted; no partitioning or install action.
-    # RC5 screenshot 16583279918 shows Yes at (762,463) in 1280x800.
-    # The left-arrow key changed selection; use an explicit absolute click.
+    # RC7 screenshot artifact 16691376881: actual Yes button center (762,425).
+    # RC5 uses (762,463). Both refer only to the launch warning in a disposable VM.
+    fusion2 = os.environ.get("LUMEN_QA_FUSION2") == "1"
+    x,y = (762,425) if fusion2 else (762,463)
     dims=subprocess.check_output(['identify','-format','%wx%h',str(out/'05-second-confirmation.png')],text=True).strip()
     assert dims=='1280x800', 'Unexpected resolution; review screenshot instead of guessing'
     rpc('input-send-event',events=[
-        {'type':'abs','data':{'axis':'x','value':round(762*32767/1279)}},
-        {'type':'abs','data':{'axis':'y','value':round(463*32767/799)}}])
+        {'type':'abs','data':{'axis':'x','value':round(x*32767/1279)}},
+        {'type':'abs','data':{'axis':'y','value':round(y*32767/799)}}])
     time.sleep(.4)
     rpc('input-send-event',events=[{'type':'btn','data':{'down':True,'button':'left'}}])
     time.sleep(.12)
     rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
     shot('05b-confirmation-click')
-    print('QA_RC5_LAUNCH_WARNING_CLICK=762,463',flush=True)
+    print(f"QA_{'RC7' if fusion2 else 'RC5'}_LAUNCH_WARNING_CLICK={x},{y}",flush=True)
     for delay,name in [(20,'06-authorized-launch'),(40,'07-webui'),(180,'08-webui-late')]:
         time.sleep(delay)
         if p.poll() is not None: raise RuntimeError('QEMU exited during GUI launch')
