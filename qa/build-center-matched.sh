@@ -42,5 +42,13 @@ sudo podman run --rm --pull=never --network=none --entrypoint /bin/bash \
 sudo install -o "$(id -u)" -g "$(id -g)" -m 0755 "$out/lumen-center-ui" "$root/overlay/usr/bin/lumen-center-ui"
 # Preserve desktop ID used in the existing dock. Keep lumen-center as legacy menu
 # and fixed action backend, without silently falling back if the new UI fails.
-install -D -m 0644 "$src/lumen-center.desktop" "$root/overlay/usr/share/applications/lumen-center.desktop"
+# Fusion 2 staging explicitly supplies the candidate desktop entry. Preserve its icon.
+desktop="$root/overlay/usr/share/applications/lumen-center.desktop"
+if [[ -f "$root/overlay/usr/share/color-schemes/LumenFusionDark.colors" ]]; then
+    grep -Fx 'Exec=/usr/bin/lumen-center-ui' "$desktop"
+    grep -Fx 'Icon=lumen-center' "$desktop"
+    test -s "$root/overlay/usr/share/icons/hicolor/scalable/apps/lumen-center.svg"
+else
+    install -D -m 0644 "$src/lumen-center.desktop" "$root/overlay/usr/share/applications/lumen-center.desktop"
+fi
 echo LUMEN_CENTER_FEDORA_BUILD=pass

@@ -1,0 +1,75 @@
+name: Lumen Desktop - RC7 Fusion 2 pinned native preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preflight-fusion2.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lumen-fusion2-native-preflight
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage candidate without an ISO
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          unzip -q Lumen-Desktop-0.1-kit-build.zip
+          bash qa/prepare-source-fixes.sh lumen-build
+          bash qa/prepare-managed-av-017.sh lumen-build
+          bash qa/prepare-installed-beta.sh lumen-build
+          bash qa/prepare-installer-beta2.sh lumen-build
+          bash qa/prepare-signature.sh lumen-build
+          bash qa/prepare-signature-default.sh lumen-build
+          bash qa/prepare-onboarding.sh lumen-build
+          bash qa/prepare-rc61.sh lumen-build
+          bash qa/prepare-fusion2-source.sh lumen-build
+          python3 qa/test-fusion2-source.py lumen-build
+          node qa/test-fusion2-layout.js lumen-build
+      - name: Verify real KDE and XKB assets on exact RC6.1 base
+        run: |
+          set -euo pipefail
+          base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
+          sudo podman pull "$base" 2>&1 | tee evidence/base-pull.txt
+          sudo podman image inspect --format '{{index .RepoDigests 0}}' "$base" | tee evidence/base-digest.txt
+          sudo podman run --rm --pull=never --network=none --entrypoint /bin/bash \
+            -v "$PWD/lumen-build/overlay:/candidate:ro" \
+            -v "$PWD/qa:/qa:ro" \
+            -v "$PWD/lumen-build/overlay/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:ro" \
+            "$base" -ec '
+              set -o pipefail
+              rpm -q plasma-desktop plasma-workspace kinfocenter libxkbcommon tzdata
+              kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/packages
+              grep -F org.lumen.signature.desktop /tmp/packages
+              for w in panelspacer kickoff icontasks systemtray digitalclock; do
+                test -d "/usr/share/plasma/plasmoids/org.kde.plasma.$w"
+              done
+              k=/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml
+              test -s "$k"
+              python3 -c "import xml.etree.ElementTree as E; r=E.parse(\"$k\"); assert any(x.get(\"name\")==\"icon\" for x in r.iter() if x.tag.endswith(\"entry\"))"
+              echo FUSION2_KICKOFF_ICON_SCHEMA=pass
+              python3 /qa/test-fusion2-native-data.py
+              export XDG_CONFIG_HOME=/tmp/fusion2-config XDG_CONFIG_DIRS=/candidate/etc/xdg:/etc/xdg
+              mkdir -p "$XDG_CONFIG_HOME"
+              test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = LumenFusionDark
+              test "$(kreadconfig6 --file kcm-about-distrorc --group General --key Name)" = "Lumen Desktop"
+              test "$(kreadconfig6 --file kcm-about-distrorc --group General --key Version)" = RC7
+              # Native KConfig readback is not a KInfoCenter visual acceptance test.
+              echo FUSION2_KCONFIG_READBACK=pass
+              echo FUSION2_PREFLIGHT=pass
+            ' 2>&1 | tee evidence/native-preflight.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC7-native-preflight-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
