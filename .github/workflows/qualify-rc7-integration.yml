@@ -124,7 +124,10 @@ jobs:
           set -euo pipefail
           cd iso
           test "$(wc -l < SHA256SUMS)" -eq 1
-          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso      - name: Prepare isolated Secure Boot installation
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
@@ -197,12 +200,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Gate report parser and exact RC7 artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 qa/test-live-fusion2.py --self-test
+          gh api repos/${{ github.repository }}/actions/artifacts/16685732557 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
+          cat artifact-origin.txt
+          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
+          test "$(cat artifact-origin.txt)" = "$expected"
       - uses: actions/download-artifact@v4
         with:
           name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
+          run-id: 49132309197
+          github-token: ${{ github.token }}
           path: iso
-      - name: Verify integrated ISO
-        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Verify candidate
+        run: |
+          set -euo pipefail
+          cd iso
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
       - name: Prepare isolated QEMU
         run: |
           sudo apt-get update
@@ -267,12 +288,30 @@ jobs:
           assert installer.rstrip().endswith("exit 0")
           print("INSTALL_SOURCE_GATE=pass")
           PY
+      - name: Gate report parser and exact RC7 artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 qa/test-live-fusion2.py --self-test
+          gh api repos/${{ github.repository }}/actions/artifacts/16685732557 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
+          cat artifact-origin.txt
+          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
+          test "$(cat artifact-origin.txt)" = "$expected"
       - uses: actions/download-artifact@v4
         with:
           name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
+          run-id: 49132309197
+          github-token: ${{ github.token }}
           path: iso
-      - name: Verify qualified ISO
-        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Verify candidate
+        run: |
+          set -euo pipefail
+          cd iso
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
       - name: Prepare isolated Secure Boot installation
         run: |
           sudo apt-get update
@@ -285,363 +324,6 @@ jobs:
         env:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_FUSION2: '1'
-          LUMEN_QA_LUKS2: '1'
-          LUMEN_QA_LUKS2_REPEAT: '1'
-          LUMEN_QA_OPTIONAL_AV: '1'
-          LUMEN_QA_LUKS2_LATE_UNLOCK: '1'
-        run: python3 qa/install-018a.py iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Verify original ISO remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-luks2-evidence
-          path: |
-            artifact-origin.txt
-            iso/SHA256SUMS
-            evidence/status.txt
-            evidence/qa-boot-media.txt
-            evidence/*-report.txt
-            evidence/repair-trial.txt
-            evidence/*-command.txt
-            evidence/*-qemu.log
-            evidence/*-serial.log
-            evidence/installer-console.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 7
- SHA256SUMS
-          sha256sum -c SHA256SUMS
-          cat SHA256SUMS
-      - name: Prepare isolated Secure Boot installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/install-018a.py
-          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Verify installed product maintenance, idle profile and security without recovery
-        env:
-          LUMEN_QA_BAKED_INSTALLER: "1"
-          LUMEN_QA_INSTALLED_SESSION: "1"
-          LUMEN_QA_NATIVE_DEFAULT: "1"
-          LUMEN_QA_BACKUP_RUNTIME: "1"
-          LUMEN_QA_APPEARANCE: "1"
-          LUMEN_QA_CENTER_UI: "1"
-          LUMEN_QA_CENTER_PREVIEW: "1"
-          LUMEN_QA_CENTER_SESSION_THEME: "1"
-          LUMEN_QA_IDLE_PROFILE: "1"
-          LUMEN_QA_MANDB_PRODUCT: "1"
-          LUMEN_QA_OPTIONAL_AV: "1"
-        run: python3 qa/install-018a.py iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Require real appearance evidence
-        run: |
-          grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
-          grep -Fx 'QA_BACKUP_INSTALLED=pass' evidence/*-report.txt
-          grep -Fx 'QA_BACKUP_RESTIC_ROUNDTRIP=pass' evidence/*-report.txt
-          grep -Fx 'QA_BACKUP_RESTORE_PRESERVATION=pass' evidence/*-report.txt
-          grep -Fx 'QA_BACKUP_PASSWORD_REJECTION=pass' evidence/*-report.txt
-          grep -Fx 'QA_BACKUP_MENU_PROCESS=pass' evidence/*-report.txt
-          grep -Fx 'SIGNATURE_RUNTIME=pass' evidence/*-report.txt
-          grep -Fx 'QA_WALLPAPER_LIGHT=pass' evidence/*-report.txt
-          grep -Fx 'QA_WALLPAPER_DARK=pass' evidence/*-report.txt
-          grep -Fx 'QA_APPEARANCE_RUNTIME=pass' evidence/*-report.txt
-          grep -Fx 'QA_CENTER_WAYLAND_CAPTURE=pass' evidence/*-report.txt
-          grep -Fx 'QA_CENTER_BACKEND_REAL=pass' evidence/*-report.txt
-          python3 qa/extract-center-preview.py evidence/installed-report.txt evidence/center-wayland.png
-          identify evidence/center-wayland.png
-          grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
-      - name: Verify original ISO remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-installed-secure-evidence
-          path: |
-            artifact-origin.txt
-            iso/SHA256SUMS
-            evidence/status.txt
-            evidence/qa-boot-media.txt
-            evidence/*-report.txt
-            evidence/repair-trial.txt
-            evidence/*-command.txt
-            evidence/*-qemu.log
-            evidence/*-serial.log
-            evidence/installer-console.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 7
-
-
-  gui-secure:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Gate report parser and exact RC7 artifact provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 qa/test-live-fusion2.py --self-test
-          gh api repos/${{ github.repository }}/actions/artifacts/16685732557 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
-          cat artifact-origin.txt
-          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
-          test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
-      - name: Verify candidate
-        run: |
-          set -euo pipefail
-          cd iso
-          test "$(wc -l < SHA256SUMS)" -eq 1
-          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso      - name: Prepare isolated QEMU
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/boot-installer-gui-rc5.py
-      - name: Exercise shipped graphical launcher with no disk changes
-        run: python3 qa/boot-installer-gui-rc5.py secure iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Require actual R6 security and loopback evidence
-        run: |
-          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
-          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
-          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
-          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
-      - name: Verify original candidate remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-gui-evidence
-          path: |
-            evidence/*.txt
-            evidence/*.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 14
-
-  encrypted-secure:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Gate installer script before downloading ISO
-        run: |
-          set -euo pipefail
-          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
-          python3 qa/test-anaconda-upstream-qa.py
-          python3 qa/test-graphical-timer.py
-          python3 - <<'PY'
-          import ast, pathlib, subprocess
-          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
-          scripts = [n.value for n in ast.walk(tree)
-                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
-                     and n.value.startswith("#!/bin/bash\n")]
-          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
-          for script in scripts:
-              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
-          # Prevent reintroducing competing shutdown requests.
-          installer = next(n.value.value for n in tree.body
-                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
-                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
-          assert "systemctl poweroff" not in installer
-          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
-          assert installer.rstrip().endswith("exit 0")
-          print("INSTALL_SOURCE_GATE=pass")
-          PY
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          path: iso
-      - name: Verify qualified ISO
-        run: cd iso && sha256sum -c SHA256SUMS
-      - name: Prepare isolated Secure Boot installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/install-018a.py
-          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Validate shipped graphical timer across two encrypted cold boots
-        env:
-          LUMEN_QA_BAKED_INSTALLER: '1'
-          LUMEN_QA_LUKS2: '1'
-          LUMEN_QA_LUKS2_REPEAT: '1'
-          LUMEN_QA_OPTIONAL_AV: '1'
-          LUMEN_QA_LUKS2_LATE_UNLOCK: '1'
-        run: python3 qa/install-018a.py iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Verify original ISO remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-luks2-evidence
-          path: |
-            artifact-origin.txt
-            iso/SHA256SUMS
-            evidence/status.txt
-            evidence/qa-boot-media.txt
-            evidence/*-report.txt
-            evidence/repair-trial.txt
-            evidence/*-command.txt
-            evidence/*-qemu.log
-            evidence/*-serial.log
-            evidence/installer-console.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 7
- SHA256SUMS
-          sha256sum -c SHA256SUMS
-          cat SHA256SUMS
-      - name: Prepare isolated QEMU
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/boot-installer-gui-rc5.py
-      - name: Exercise shipped graphical launcher with no disk changes
-        run: python3 qa/boot-installer-gui-rc5.py secure iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Require actual R6 security and loopback evidence
-        run: |
-          grep -Fx 'GUI_WEBUI_BACKEND_READY=pass' evidence/guest-report.txt
-          grep -Fx 'GUI_ENFORCING_DURING=pass' evidence/guest-report.txt
-          grep -Eq '127[.]0[.]0[.]1:80[[:space:]]' evidence/guest-report.txt
-          if grep -Eq ' (0[.]0[.]0[.]0|\*|\[::\]):80[[:space:]]' evidence/guest-report.txt; then exit 1; fi
-      - name: Verify original candidate remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-gui-evidence
-          path: |
-            evidence/*.txt
-            evidence/*.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 14
-
-  encrypted-secure:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Gate installer script before downloading ISO
-        run: |
-          set -euo pipefail
-          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py
-          python3 qa/test-anaconda-upstream-qa.py
-          python3 qa/test-graphical-timer.py
-          python3 - <<'PY'
-          import ast, pathlib, subprocess
-          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
-          scripts = [n.value for n in ast.walk(tree)
-                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
-                     and n.value.startswith("#!/bin/bash\n")]
-          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
-          for script in scripts:
-              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
-          # Prevent reintroducing competing shutdown requests.
-          installer = next(n.value.value for n in tree.body
-                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
-                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
-          assert "systemctl poweroff" not in installer
-          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
-          assert installer.rstrip().endswith("exit 0")
-          print("INSTALL_SOURCE_GATE=pass")
-          PY
-      - name: Gate report parser and exact RC7 artifact provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 qa/test-live-fusion2.py --self-test
-          gh api repos/${{ github.repository }}/actions/artifacts/16685732557 --jq '[.id,.workflow_run.id,.workflow_run.head_sha,.name,.digest,.expired] | @tsv' > artifact-origin.txt
-          cat artifact-origin.txt
-          expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
-          test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
-      - name: Verify candidate
-        run: |
-          set -euo pipefail
-          cd iso
-          test "$(wc -l < SHA256SUMS)" -eq 1
-          grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso      - name: Prepare isolated Secure Boot installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/install-018a.py
-          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Validate shipped graphical timer across two encrypted cold boots
-        env:
-          LUMEN_QA_BAKED_INSTALLER: '1'
-          LUMEN_QA_LUKS2: '1'
-          LUMEN_QA_LUKS2_REPEAT: '1'
-          LUMEN_QA_OPTIONAL_AV: '1'
-          LUMEN_QA_LUKS2_LATE_UNLOCK: '1'
-        run: python3 qa/install-018a.py iso/Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso evidence
-      - name: Verify original ISO remained unchanged
-        if: always() && hashFiles('iso/SHA256SUMS') != ''
-        run: cd iso && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lumen-RC7-INTEGRATION-luks2-evidence
-          path: |
-            artifact-origin.txt
-            iso/SHA256SUMS
-            evidence/status.txt
-            evidence/qa-boot-media.txt
-            evidence/*-report.txt
-            evidence/repair-trial.txt
-            evidence/*-command.txt
-            evidence/*-qemu.log
-            evidence/*-serial.log
-            evidence/installer-console.log
-            evidence/*.png
-          if-no-files-found: warn
-          retention-days: 7
- SHA256SUMS
-          sha256sum -c SHA256SUMS
-          cat SHA256SUMS
-      - name: Prepare isolated Secure Boot installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
-          test -c /dev/kvm
-          sudo chmod 0666 /dev/kvm
-          python3 -m py_compile qa/install-018a.py
-          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
-      - name: Validate shipped graphical timer across two encrypted cold boots
-        env:
-          LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_LUKS2: '1'
           LUMEN_QA_LUKS2_REPEAT: '1'
           LUMEN_QA_OPTIONAL_AV: '1'
