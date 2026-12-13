@@ -59,6 +59,7 @@ jobs:
           sudo podman build --pull=never --build-arg BASE="$base" -t localhost/lumen-fusion2-shell-qa:local "$fixture" 2>&1 | tee evidence/qa-fixture-build.txt
           sudo podman run --rm --pull=never --network=none --entrypoint /bin/bash \
             -v "$PWD/lumen-build/overlay:/candidate:ro" -v "$PWD/qa:/qa:ro" localhost/lumen-fusion2-shell-qa:local -ec '
+              set -x
               # Copy only appearance assets into the disposable container.
               for p in etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode; do
                 install -D -m "$(stat -c %a "/candidate/$p")" "/candidate/$p" "/$p"
@@ -71,8 +72,13 @@ jobs:
               rpm -qf /usr/bin/dbus-run-session
               # Avoid the irrelevant mailbox warning on this disposable account.
               mkdir -p /var/spool/mail
+              echo FUSION2_QA_ACCOUNT_CREATE
               useradd -m fusionqa
-              runuser -u fusionqa -- /usr/bin/dbus-run-session -- bash /qa/run-fusion2-virtual-shell.sh
+              getent passwd fusionqa
+              qa_home=$(getent passwd fusionqa | cut -d: -f6)
+              test -d "$qa_home"
+              echo FUSION2_QA_DBUS_START
+              runuser -u fusionqa -- env HOME="$qa_home" USER=fusionqa LOGNAME=fusionqa LC_ALL=C /usr/bin/dbus-run-session -- bash /qa/run-fusion2-virtual-shell.sh
             ' 2>&1 | tee evidence/virtual-shell.txt
       - uses: actions/upload-artifact@v4
         if: always()
