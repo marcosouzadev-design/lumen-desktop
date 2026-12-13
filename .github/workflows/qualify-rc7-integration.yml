@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 same ISO extended qualification
+name: Lumen Desktop - RC7 remaining qualification verified transfer
 on:
   workflow_dispatch:
   push:
@@ -14,11 +14,11 @@ concurrency:
 jobs:
   boot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        mode: [bios, uefi, uefi-disabled]
+        mode: [bios]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,12 +33,10 @@ jobs:
           cat artifact-origin.txt
           expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
           test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
+      - name: Download exact artifact with bounded retry and two SHA256 gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-integration.sh
       - name: Verify candidate
         run: |
           set -euo pipefail
@@ -46,6 +44,7 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 1
           grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
           sha256sum -c SHA256SUMS
+          test "$(cat SHA256SUMS)" = '6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso'
           cat SHA256SUMS
       - name: Prepare isolated firmware QA
         run: |
@@ -77,7 +76,7 @@ jobs:
 
   installed-secure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,12 +112,10 @@ jobs:
           cat artifact-origin.txt
           expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
           test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
+      - name: Download exact artifact with bounded retry and two SHA256 gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-integration.sh
       - name: Verify candidate
         run: |
           set -euo pipefail
@@ -126,6 +123,7 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 1
           grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
           sha256sum -c SHA256SUMS
+          test "$(cat SHA256SUMS)" = '6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso'
           cat SHA256SUMS
       - name: Prepare isolated Secure Boot installation
         run: |
@@ -195,7 +193,7 @@ jobs:
 
   gui-secure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -210,12 +208,10 @@ jobs:
           cat artifact-origin.txt
           expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
           test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
+      - name: Download exact artifact with bounded retry and two SHA256 gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-integration.sh
       - name: Verify candidate
         run: |
           set -euo pipefail
@@ -223,6 +219,7 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 1
           grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
           sha256sum -c SHA256SUMS
+          test "$(cat SHA256SUMS)" = '6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso'
           cat SHA256SUMS
       - name: Prepare isolated QEMU
         run: |
@@ -259,7 +256,7 @@ jobs:
 
   encrypted-secure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -298,12 +295,10 @@ jobs:
           cat artifact-origin.txt
           expected=$(printf '%s\t%s\t%s\t%s\t%s\t%s' 16685732557 49132309197 1f1a34ef17681b315f846ea4143e9f9145f1ddff Lumen-RC7-INTEGRATION-ENGINEERING-x86_64 sha256:ddc3cbc2b622120eb363213a28be5431c3e627430968b2edcc65c89576f55927 false)
           test "$(cat artifact-origin.txt)" = "$expected"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64
-          run-id: 49132309197
-          github-token: ${{ github.token }}
-          path: iso
+      - name: Download exact artifact with bounded retry and two SHA256 gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-integration.sh
       - name: Verify candidate
         run: |
           set -euo pipefail
@@ -311,6 +306,7 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 1
           grep -Eq '^[0-9a-f]{64}  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64[.]iso$' SHA256SUMS
           sha256sum -c SHA256SUMS
+          test "$(cat SHA256SUMS)" = '6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a  Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso'
           cat SHA256SUMS
       - name: Prepare isolated Secure Boot installation
         run: |
