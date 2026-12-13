@@ -36,8 +36,29 @@ jobs:
           set -euo pipefail
           base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
           sudo podman pull "$base"
+          # QA-only dependency. No package changes to the product or pinned image.
+          # Fail closed if DNF would change any pre-existing RPM version.
+          fixture=$(mktemp -d)
+          trap 'rm -rf "$fixture"' EXIT
+          cat > "$fixture/Containerfile" <<'EOF'
+          ARG BASE
+          FROM ${BASE}
+          RUN set -eux; export LC_ALL=C; \
+              rpm -qa | sort > /tmp/qa-before-rpms; \
+              ver=$(rpm -q --qf '%{VERSION}-%{RELEASE}' dbus-common); \
+              test -n "$ver"; \
+              dnf -y --setopt=install_weak_deps=False install "dbus-daemon-$ver"; \
+              rpm -qa | sort > /tmp/qa-after-rpms; \
+              comm -23 /tmp/qa-before-rpms /tmp/qa-after-rpms > /tmp/qa-changed-rpms; \
+              cat /tmp/qa-changed-rpms; test ! -s /tmp/qa-changed-rpms; \
+              comm -13 /tmp/qa-before-rpms /tmp/qa-after-rpms; \
+              test -x /usr/bin/dbus-run-session; rpm -qf /usr/bin/dbus-run-session; \
+              rm -f /tmp/qa-before-rpms /tmp/qa-after-rpms /tmp/qa-changed-rpms; \
+              echo FUSION2_QA_DBUS_FIXTURE=pass
+          EOF
+          sudo podman build --pull=never --build-arg BASE="$base" -t localhost/lumen-fusion2-shell-qa:local "$fixture" 2>&1 | tee evidence/qa-fixture-build.txt
           sudo podman run --rm --pull=never --network=none --entrypoint /bin/bash \
-            -v "$PWD/lumen-build/overlay:/candidate:ro" -v "$PWD/qa:/qa:ro" "$base" -ec '
+            -v "$PWD/lumen-build/overlay:/candidate:ro" -v "$PWD/qa:/qa:ro" localhost/lumen-fusion2-shell-qa:local -ec '
               # Copy only appearance assets into the disposable container.
               for p in etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode; do
                 install -D -m "$(stat -c %a "/candidate/$p")" "/candidate/$p" "/$p"
@@ -46,8 +67,12 @@ jobs:
                 mkdir -p "/$p"
                 cp -a "/candidate/$p/." "/$p/"
               done
+              test -x /usr/bin/dbus-run-session
+              rpm -qf /usr/bin/dbus-run-session
+              # Avoid the irrelevant mailbox warning on this disposable account.
+              mkdir -p /var/spool/mail
               useradd -m fusionqa
-              runuser -u fusionqa -- dbus-run-session -- bash /qa/run-fusion2-virtual-shell.sh
+              runuser -u fusionqa -- /usr/bin/dbus-run-session -- bash /qa/run-fusion2-virtual-shell.sh
             ' 2>&1 | tee evidence/virtual-shell.txt
       - uses: actions/upload-artifact@v4
         if: always()
