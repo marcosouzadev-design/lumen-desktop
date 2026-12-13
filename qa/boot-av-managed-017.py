@@ -21,6 +21,9 @@ if mode != 'bios':
 media = out/'media'
 media.mkdir(exist_ok=True)
 optional_av = '--optional-av' in sys.argv[4:]
+fusion2 = '--fusion2' in sys.argv[4:]
+if fusion2 and ('--native-live' not in sys.argv[4:] or '--signature' in sys.argv[4:]):
+    raise ValueError('Fusion2 requires native first-appearance gate, not old signature trial')
 (media/'qa.sh').write_text("#!/bin/bash\nset -u\ndir=$(cd -- \"$(dirname -- \"$0\")\" && pwd)\ntmp=\"$dir/REPORT.TMP\"\nreport=\"$dir/REPORT.TXT\"\n(\nprintf 'LUMEN_QA_BEGIN\\n'\nprintf 'USER='; id -un\ncat /etc/os-release\nprintf 'MODE='; if test -d /sys/firmware/efi; then echo UEFI; else echo BIOS; fi\nprintf 'SECURE='; mokutil --sb-state\nprintf 'SELINUX='; getenforce\nprintf 'FIREWALL='; systemctl is-active firewalld\nprintf 'PLASMA='; if pgrep -u \"$(id -u)\" -x plasmashell >/dev/null; then echo yes; else echo no; fi\nprintf 'WAYLAND='; if pgrep -u \"$(id -u)\" -x kwin_wayland >/dev/null; then echo yes; else echo no; fi\nprintf 'SESSION_TYPE=%s\\n' \"${XDG_SESSION_TYPE:-unknown}\"\nprintf 'LIVE='; if grep -qw rd.live.image /proc/cmdline; then echo yes; else echo no; fi\nprintf 'GRAPHICAL='; systemctl is-active graphical.target\nprintf 'ROOT='; findmnt -n -o SOURCE,FSTYPE,OPTIONS /\ncat /proc/cmdline\nloginctl list-sessions --no-pager\nsystemctl --failed --no-pager\nprintf 'BOOTUPD_ACTIVE='; systemctl show -p ActiveState --value bootloader-update.service\nprintf 'BOOTUPD_CONDITION='; systemctl show -p ConditionResult --value bootloader-update.service\nprintf 'BOOTUPD_RESULT='; systemctl show -p Result --value bootloader-update.service\nprintf 'FAILED_COUNT='; systemctl --failed --no-legend --plain | wc -l\nsystemctl status bootloader-update.service --no-pager || true\njournalctl -b -u bootloader-update.service --no-pager -n 60 || true\nprintf '\\n=== MCE SERVICE DIAGNOSTICS ===\\n'\nsystemctl status mcelog.service --no-pager || true\nsystemctl cat mcelog.service --no-pager || true\nsystemctl show mcelog.service -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p ConditionResult -p ExecStart -p ExecCondition -p FragmentPath\njournalctl -b -u mcelog.service --no-pager -n 100 || true\nprintf '\\n=== GUEST CPU AND MCE DEVICE ===\\n'\nlscpu\nhead -n 28 /proc/cpuinfo\nls -l /dev/mcelog /sys/devices/system/machinecheck /sys/devices/system/edac/mc 2>&1 || true\nrpm -q mcelog rasdaemon || true\ncommand -v mcelog || true\nif command -v mcelog >/dev/null; then\n    mcelog --is-cpu-supported\n    printf 'MCE_CPU_SUPPORTED_RC=%s\\n' \"$?\"\nfi\nprintf 'MCE_ACTIVE='; systemctl show -p ActiveState --value mcelog.service\nprintf 'MCE_RESULT='; systemctl show -p Result --value mcelog.service\nprintf 'MCE_CONDITION='; systemctl show -p ConditionResult --value mcelog.service\nprintf 'MCE_GUARD='\nif systemctl show -p ExecCondition --value mcelog.service | grep -Fq -- '--is-cpu-supported'; then echo yes; else echo no; fi\nprintf 'MCE_DEVICE='; if test -c /dev/mcelog; then echo yes; else echo no; fi\nprintf '=== EDAC module availability and loaded drivers (diagnostic) ===\\n'\nmodinfo edac_mce_amd 2>&1 || true\nlsmod | grep -E '(^edac|amd64_edac|mce)' || true\n\nprintf '=== END MCE DIAGNOSTICS ===\\n'\n\nfree -m\nsystemd-analyze time\nfor t in lumen-center lumen-compat lumen-scan lumen-install; do command -v \"$t\" || true; done\nclamscan --version\nprintf '\\n=== LUMEN APPLICATION SAFE FUNCTIONAL QA ===\\n'\npython3 \"$dir/APPS.PY\"\nprintf 'APPS_TEST_RC=%s\\n' \"$?\"\n\nprintf '\\n=== LUMEN MANAGED AV QA ===\\n'\npython3 \"$dir/MANAGED.PY\"\nprintf 'MANAGED_AV_RC=%s\\n' \"$?\"\n\nif test -f \"$dir/SIGN.PY\"; then python3 \"$dir/SIGN.PY\"; printf 'SIGNATURE_RUNTIME_RC=%s\\n' \"$?\"; fi\nprintf 'LUMEN_QA_END\\n'\n) > \"$tmp\" 2>&1\nmv -f \"$tmp\" \"$report\" && sync \"$report\" && sync\nprintf 'QA report saved: %s\\n' \"$report\"\n")
 if optional_av:
     p = media/'qa.sh'
@@ -48,7 +51,7 @@ subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('tes
 subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('verify-optional-av-base.py' if optional_av else 'test-av-managed-017.py')),'::MANAGED.PY'],check=True)
 native_live = '--native-live' in sys.argv[4:]
 if native_live:
-    subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-live-signature-default.py')),'::NATIVE.PY'],check=True)
+    subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-live-fusion2.py' if fusion2 else 'test-live-signature-default.py')),'::NATIVE.PY'],check=True)
 signature_trial = mode == 'secure' and '--signature' in sys.argv[4:]
 if signature_trial:
     subprocess.run(['mcopy','-i',str(disk),str(pathlib.Path(__file__).with_name('test-signature-runtime.py')),'::SIGN.PY'],check=True)
@@ -68,7 +71,7 @@ def key(k):
     rpc('human-monitor-command', **{'command-line': 'sendkey '+k+' 35'})
     time.sleep(.055)
 def type_text(t):
-    special={' ':'spc','/':'slash','-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
+    special={' ':'spc','/':('kp_divide' if fusion2 else 'slash'),'-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
     for c in t:
         if c in special: k=special[c]
         elif c.isascii() and c.isalnum(): k='shift-'+c.lower() if c.isupper() else c
@@ -139,6 +142,7 @@ try:
     elif mode=='bios': required.append('SECURE=EFI variables are not supported on this system')
     if signature_trial: required += ['SIGNATURE_RUNTIME=pass','SIGNATURE_RUNTIME_RC=0']
     if native_live: required += ['QA_NATIVE_RC=0','QA_LIVE_NATIVE_FIRST_APPEARANCE=pass','QA_LIVE_PTBR_SESSION=pass','QA_LIVE_BRANDING=pass','QA_LIVE_LDCONFIG_CONDITION_SKIP=pass']
+    if fusion2: required += ['FUSION2_LIVE_TIMEZONE=pass','FUSION2_LIVE_KEYBOARD=pass','FUSION2_DARK_DEFAULT=pass','FUSION2_THEME_SWITCH=pass','FUSION2_ABOUT_METADATA=pass']
     lines=set(report.splitlines())
     if 'MCE_GUARD=yes' not in lines:
         raise RuntimeError('Missing effective mcelog CPU compatibility guard')

@@ -49,6 +49,17 @@ wrapper=(h/"first-layout.js").read_text()
 assert wrapper.count("/* LUMEN_FUSION2_LAYOUT_BODY */")==1
 (d/"contents/layouts/org.kde.plasma.desktop-layout.js").write_text(wrapper.replace("/* LUMEN_FUSION2_LAYOUT_BODY */",(h/"layout.js").read_text()))
 PY
+# Update only the staged build copy, not the historical RC6 branding script.
+python3 - "$root/rc61-branding.py" "$overlay/usr/bin/lumen-layout" <<'PY'
+import pathlib,sys
+p,launcher=map(pathlib.Path,sys.argv[1:])
+s=p.read_text()
+assert s.count("Lumen Desktop RC6.1 (base Fedora Kinoite)")==1
+p.write_text(s.replace("Lumen Desktop RC6.1 (base Fedora Kinoite)","Lumen Desktop RC7 (base Fedora Kinoite)"))
+s=launcher.read_text()
+assert s.count("Aplicar Lumen Signature?")==1
+launcher.write_text(s.replace("Aplicar Lumen Signature?","Aplicar Lumen Fusion 2?"))
+PY
 node --check "$overlay/usr/share/lumen/layout.js"
 node --check "$dest/contents/layouts/org.kde.plasma.desktop-layout.js"
 echo FUSION2_SOURCE_STAGED=pass
