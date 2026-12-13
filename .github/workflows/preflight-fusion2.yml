@@ -46,16 +46,11 @@ jobs:
             -v "$PWD/lumen-build/overlay/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:ro" \
             "$base" -ec '
               set -o pipefail
+              trap '\''echo "FUSION2_PREFLIGHT_FAILURE line=$LINENO command=$BASH_COMMAND" >&2'\'' ERR
               rpm -q plasma-desktop plasma-workspace kinfocenter libxkbcommon tzdata
               kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/packages
               grep -F org.lumen.signature.desktop /tmp/packages
-              for w in panelspacer kickoff icontasks systemtray digitalclock; do
-                test -d "/usr/share/plasma/plasmoids/org.kde.plasma.$w"
-              done
-              k=/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml
-              test -s "$k"
-              python3 -c "import xml.etree.ElementTree as E; r=E.parse(\"$k\"); assert any(x.get(\"name\")==\"icon\" for x in r.iter() if x.tag.endswith(\"entry\"))"
-              echo FUSION2_KICKOFF_ICON_SCHEMA=pass
+              python3 /qa/test-fusion2-widget-assets.py
               python3 /qa/test-fusion2-native-data.py
               export XDG_CONFIG_HOME=/tmp/fusion2-config XDG_CONFIG_DIRS=/candidate/etc/xdg:/etc/xdg
               mkdir -p "$XDG_CONFIG_HOME"
@@ -64,7 +59,7 @@ jobs:
               test "$(kreadconfig6 --file kcm-about-distrorc --group General --key Version)" = RC7
               # Native KConfig readback is not a KInfoCenter visual acceptance test.
               echo FUSION2_KCONFIG_READBACK=pass
-              echo FUSION2_PREFLIGHT=pass
+              echo FUSION2_PREFLIGHT_DATA=pass; echo "Mandatory graphical runtime gate still pending"
             ' 2>&1 | tee evidence/native-preflight.txt
       - uses: actions/upload-artifact@v4
         if: always()
