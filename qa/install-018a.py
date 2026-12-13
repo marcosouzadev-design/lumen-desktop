@@ -9,6 +9,8 @@ strict_trial = upstream_trial or baked_trial
 session_trial = os.environ.get("LUMEN_QA_INSTALLED_SESSION") == "1"
 assert not session_trial or baked_trial
 native_default_trial = os.environ.get("LUMEN_QA_NATIVE_DEFAULT") == "1"
+fusion2_trial = os.environ.get("LUMEN_QA_FUSION2") == "1"
+assert not (fusion2_trial and session_trial) or native_default_trial
 assert not native_default_trial or session_trial
 backup_trial = os.environ.get("LUMEN_QA_BACKUP_RUNTIME") == "1"
 assert not backup_trial or session_trial
@@ -434,6 +436,14 @@ if session_trial:
         post_fixture=post_fixture.replace(marker,marker+'print("QA_SIGNATURE_FIRST_LOGIN=pass",flush=True)\n',1)
         # No fixture writes the user's panel configuration or theme.
         assert 'evaluate(pathlib.Path("/usr/share/lumen/layout.js").read_text())' not in post_fixture
+    if fusion2_trial:
+        # Replace only the test script, not the user's Plasma configuration.
+        native = pathlib.Path(__file__).with_name("verify-fusion2-installed.py").read_text()
+        compile(native, "verify-fusion2-installed.py", "exec")
+        begin = "cat > /etc/lumen-qa/session-test.py <<'QA_SESSION_PY'\n"
+        start = post_fixture.index(begin)+len(begin)
+        end = post_fixture.index("\nQA_SESSION_PY\n",start)
+        post_fixture = post_fixture[:start] + native.rstrip() + post_fixture[end:]
     if backup_trial:
         backup_source=pathlib.Path(__file__).with_name("verify-backup-runtime.py").read_text()
         compile(backup_source,"verify-backup-runtime.py","exec")
@@ -839,7 +849,7 @@ class VM:
         time.sleep(.075)
 
     def type_text(self, text):
-        special = {" ": "spc", "/": "slash", "-": "minus", ".": "dot"}
+        special = {" ": "spc", "/": ("kp_divide" if fusion2_trial else "slash"), "-": "minus", ".": "dot"}
         for c in text:
             if c in special:
                 k = special[c]

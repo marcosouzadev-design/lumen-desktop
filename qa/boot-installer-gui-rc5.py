@@ -62,7 +62,7 @@ def key(k):
     rpc('human-monitor-command', **{'command-line': 'sendkey '+k+' 35'})
     time.sleep(.055)
 def type_text(t):
-    special={' ':'spc','/':'slash','-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
+    special={' ':'spc','/':('kp_divide' if os.environ.get('LUMEN_QA_FUSION2')=='1' else 'slash'),'-':'minus','=':'equal','+':'shift-equal','|':'shift-backslash',';':'semicolon','.':'dot','_':'shift-minus'}
     for c in t:
         if c in special: k=special[c]
         elif c.isascii() and c.isalnum(): k='shift-'+c.lower() if c.isupper() else c
