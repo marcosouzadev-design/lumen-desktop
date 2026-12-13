@@ -1,0 +1,6 @@
+[Layout]
+Use=true
+Model=abnt2
+LayoutList=br,us,us
+VariantList=,,intl
+SwitchMode=Global

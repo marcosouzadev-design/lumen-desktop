@@ -1,0 +1,7 @@
+[General]
+Name=Lumen Desktop
+Version=RC7
+Variant=Fusion 2
+LogoPath=/usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg
+Website=https://github.com/marcosouzadev-design/lumen-desktop
+ExtraSoftwareData=/usr/libexec/lumen/fusion2-base-info

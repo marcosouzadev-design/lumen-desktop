@@ -1,0 +1,5 @@
+#!/bin/bash
+# Display the real base version without modifying os-release technical identifiers.
+set -euo pipefail
+. /usr/lib/os-release
+printf 'Base tecnológica:\nFedora Kinoite %s\n' "$VERSION_ID"

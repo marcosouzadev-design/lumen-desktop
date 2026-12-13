@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Source-only checks: never claim runtime/keyboard/appearance approval."""
+import configparser,pathlib,sys,xml.etree.ElementTree as ET
+o=pathlib.Path(sys.argv[1]).resolve(strict=True)/"overlay"
+def cfg(p):
+    c=configparser.ConfigParser(interpolation=None); c.optionxform=str
+    assert c.read(o/p,encoding="utf-8")
+    return c
+g=cfg("etc/xdg/kdeglobals")
+assert g["General"]["ColorScheme"]=="LumenFusionDark"
+assert g["KDE"]["LookAndFeelPackage"]=="org.lumen.signature.desktop"
+assert g["Colors:View"]["BackgroundNormal"]=="16,33,40"
+assert (o/"usr/share/color-schemes/LumenFusion.colors").is_file()
+assert (o/"usr/share/color-schemes/LumenFusionDark.colors").is_file()
+d=o/"usr/share/plasma/look-and-feel/org.lumen.signature.desktop/contents/defaults"
+assert "ColorScheme=LumenFusionDark\n" in d.read_text()
+assert "ButtonsOnRight=IAX" in d.read_text()
+a=cfg("etc/xdg/kcm-about-distrorc")["General"]
+assert a["Name"]=="Lumen Desktop" and a["Version"]=="RC7" and a["Variant"]=="Fusion 2"
+ET.parse(o/a["LogoPath"].lstrip("/"))
+ET.parse(o/"usr/share/icons/hicolor/scalable/apps/lumen-center.svg")
+assert (o/"usr/share/icons/hicolor/scalable/apps/lumen-center.svg").read_bytes()!=(o/a["LogoPath"].lstrip("/")).read_bytes()
+assert cfg("usr/share/applications/lumen-center.desktop")["Desktop Entry"]["Icon"]=="lumen-center"
+r=cfg("usr/share/lumen/fusion2/live-kxkbrc")["Layout"]
+assert r["Model"]=="abnt2" and r["LayoutList"]=="br,us,us" and r["VariantList"]==",,intl"
+assert (o/"usr/share/lumen/fusion2/live-timezone").read_text()=="America/Sao_Paulo\n"
+assert not (o/"etc/xdg/kxkbrc").exists(), "Do not override installer choice in installed image"
+print("FUSION2_SOURCE_CONFIG=pass; runtime pending")

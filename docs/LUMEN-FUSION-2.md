@@ -20,6 +20,8 @@ Estado: direção aprovada pelo proprietário; proposta de detalhes abaixo para 
 
 | F2-12 | Identidade de produto coerente em Sobre este sistema (KInfoCenter, Configurações e Lumen Center), menu Super, instalação e boas-vindas. Mostrar marca oficial Lumen, edição/versão real da candidata (RC7 quando efetivamente construída; 1.0 só após promoção), link do repositório oficial até existir site próprio. Base Fedora Kinoite 45 em detalhes técnicos, com créditos preservados. | Gate visual e leitura dos dados efetivamente apresentados no Live e instalado; nenhuma marca Fedora como identidade principal, nenhum número de versão da base apresentado como versão Lumen, link correto, dados reais de kernel/Plasma/Qt/hardware; preservar identificadores técnicos, compatibilidade de pacotes, bootc, atualização e rollback. Não falsificar a versão ou ocultar a procedência. |
 
+| F2-13 | Fusion Dark é o padrão obrigatório no Live e no primeiro login instalado. Tema claro selecionável depois; sem alternância automática. | Paleta escura efetiva Qt/GTK, barra, menu, Center e Dolphin; Aurora Dark; login/bloqueio coerentes. Mudar para claro manualmente, reiniciar, testar update/rollback e preservar preferência existente. Nenhum autostart força tema. |
+
 ## Evidências e mapa de implementação
 
 - `features/signature/layout.js` cria explicitamente top + dock, kickoff/appmenu e icontasks. Implementar layout Fusion 2 em revisão separada, preservar comportamento de backup/rollback de `features/signature/lumen-layout`, não migrar painéis existentes sem consentimento. Usar widgets Plasma nativos primeiro, validar APIs reais antes de fixar alinhamento/launcher; evitar daemon novo.
@@ -39,3 +41,7 @@ Estado: direção aprovada pelo proprietário; proposta de detalhes abaixo para 
 4. F2-D: homologação física tela nativa/HDMI, teclado ABNT e ABNT2 reais, instalação interativa isolada, métricas instaladas, produção e assinatura conforme plano de fechamento.
 
 Sem nova ISO nesta etapa documental; nenhuma meta original dispensada. A proposta de barra inferior centralizada e menus locais é escolha de desenho, não evidência de implementação. Pendências: HDMI, RAM, interatividade de instalação, compatibilidade e confiança de produção.
+
+## RC7 — primeira implementação de fonte
+
+Protótipo aprovado pelo proprietário; padrão escuro obrigatório Live/instalado. Primeiro lote isolado em features/fusion2: paleta Dark, configuração de barra única, logotipo Super, ícone Center, metadados About, perfil regional Live e testes. Não é ISO nem runtime aprovado. Kickoff nativo é ponto de partida, não menu final; alinhamento real, controles de janela, tema claro/escuro persistente, login, GTK, regionalização de instalador/console/LUKS2 e branding efetivo ainda requerem implementação/QA. Perfil Live não substitui escolhas de teclado instaladas. Próximo gate é integração em Fedora/Plasma correspondente e validação real, antes de qualquer nova ISO. Sem alteração dos workflows congelados RC6.1.
