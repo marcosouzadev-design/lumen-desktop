@@ -48,6 +48,11 @@ protected_hash "$root" > reports/protected-stores-before.sha256
 if [[ "${LUMEN_RC61_LIVE:-0}" == 1 ]]; then
   sudo bash "$(dirname "$(realpath "$0")")/prepare-rc61-live-root.sh" "$root" 2>&1 | tee reports/rc61-live-offline.txt
 fi
+# Candidate-only regionalization, before relabel and final maintenance stamps.
+if [[ "${LUMEN_FUSION2_LIVE:-0}" == 1 ]]; then
+  test "${LUMEN_RC61_LIVE:-0}" = 1
+  sudo bash "$(dirname "$(realpath "$0")")/prepare-fusion2-live-region.sh" "$root" | tee reports/fusion2-live-region.txt
+fi
 # Split only paths whose desired labels conflict; never mutate a protected inode.
 helper=$(dirname "$(realpath "$0")")/detach-live-hardlinks-017.py
 sudo podman run --rm --privileged --security-opt label=disable \
@@ -182,6 +187,12 @@ for name,label in [("etc/.updated","etc_runtime_t"),("var/.updated","etc_runtime
 assert 'NAME="Lumen Desktop"' in (root/"usr/lib/os-release").read_text().splitlines()
 print("RC61_LIVE_COMPRESSED=pass")
 PY
+fi
+if [[ "${LUMEN_FUSION2_LIVE:-0}" == 1 ]]; then
+  sudo cmp "$work/verify/etc/xdg/kxkbrc" "$work/verify/usr/share/lumen/fusion2/live-kxkbrc"
+  test "$(sudo readlink "$work/verify/etc/localtime")" = ../usr/share/zoneinfo/America/Sao_Paulo
+  sudo grep -Fx 'ColorScheme=LumenFusionDark' "$work/verify/etc/xdg/kdeglobals"
+  echo FUSION2_LIVE_PACKED_REGION=pass | tee reports/fusion2-live-packed.txt
 fi
 protected_hash "$work/verify" > reports/protected-stores-compressed.sha256
 cmp reports/protected-stores-before.sha256 reports/protected-stores-compressed.sha256

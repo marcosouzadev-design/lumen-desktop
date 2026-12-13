@@ -10,6 +10,8 @@ overlay="$root/overlay"
 dest="$overlay/usr/share/plasma/look-and-feel/org.lumen.signature.desktop"
 [[ -f "$dest/contents/defaults" ]]
 install -D -m 0644 "$here/LumenFusionDark.colors" "$overlay/usr/share/color-schemes/LumenFusionDark.colors"
+install -D -m 0755 "$here/lumen-fusion-mode" "$overlay/usr/bin/lumen-fusion-mode"
+install -D -m 0644 "$here/lumen-fusion-mode.desktop" "$overlay/usr/share/applications/lumen-fusion-mode.desktop"
 install -D -m 0644 "$here/layout.js" "$overlay/usr/share/lumen/layout.js"
 install -D -m 0644 "$overlay/usr/share/lumen/branding/lumen-mark.svg" "$overlay/usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg"
 install -D -m 0644 "$here/lumen-center.svg" "$overlay/usr/share/icons/hicolor/scalable/apps/lumen-center.svg"

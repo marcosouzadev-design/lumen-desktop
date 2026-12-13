@@ -1,0 +1,25 @@
+#!/bin/bash
+# User-initiated appearance switch only. Never run at login or upgrade.
+set -euo pipefail
+[[ "$(id -u)" != 0 ]] || exit 2
+if [[ $# == 0 ]]; then
+    choice=$(kdialog --menu 'Lumen Fusion | Aparência' dark 'Fusion Dark' light 'Fusion Claro') || exit 0
+elif [[ $# == 1 ]]; then
+    choice=$1
+else
+    exit 2
+fi
+case "$choice" in
+    dark) scheme=LumenFusionDark; plasma=breeze-dark;;
+    light) scheme=LumenFusion; plasma=default;;
+    *) exit 2;;
+esac
+for tool in plasma-apply-colorscheme plasma-apply-desktoptheme kreadconfig6; do
+    command -v "$tool" >/dev/null || exit 2
+done
+# Only change appearance explicitly requested; wallpaper, panels and shortcuts stay untouched.
+plasma-apply-colorscheme "$scheme"
+plasma-apply-desktoptheme "$plasma"
+actual=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
+[[ "$actual" == "$scheme" ]] || { echo "Falha na leitura do tema: $actual" >&2; exit 1; }
+echo "LUMEN_FUSION_MODE=$choice"

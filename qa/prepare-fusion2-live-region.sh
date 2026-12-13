@@ -14,11 +14,13 @@ for p in "$root/usr/share/X11/xkb/rules/evdev.lst" "$root/usr/share/xkeyboard-co
   if [[ -r "$p" ]]; then rules="$p"; break; fi
 done
 test -n "$rules"
-grep -Eq '^[[:space:]]+abnt2[[:space:]]' "$rules"
-grep -Eq '^[[:space:]]+br[[:space:]]' "$rules"
+grep -Eq '^[[:space:]]*abnt2[[:space:]]' "$rules"
+grep -Eq '^[[:space:]]*br[[:space:]]' "$rules"
 # Replace path entries rather than editing potentially shared inodes.
 tmp=$(mktemp "$root/etc/xdg/.lumen-kxkb.XXXXXX")
 install -m 0644 "$root/usr/share/lumen/fusion2/live-kxkbrc" "$tmp"
 mv -Tf "$tmp" "$root/etc/xdg/kxkbrc"
 ln -sfnT ../usr/share/zoneinfo/America/Sao_Paulo "$root/etc/localtime"
+[[ "$(readlink "$root/etc/localtime")" == ../usr/share/zoneinfo/America/Sao_Paulo ]]
+cmp "$root/etc/xdg/kxkbrc" "$root/usr/share/lumen/fusion2/live-kxkbrc"
 echo FUSION2_LIVE_REGION=prepared
