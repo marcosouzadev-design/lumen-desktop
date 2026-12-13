@@ -12,26 +12,37 @@ tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/lumen-rc7-download.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 archive="$tmp/artifact.zip"
 verified=0
-for attempt in 1 2 3; do
-    rm -f -- "$archive"
-    echo "RC7_ARTIFACT_DOWNLOAD_ATTEMPT=$attempt"
-    # Do not expose token or signed redirect. curl does not forward Authorization
-    # to a different redirect host unless explicitly configured to do so.
-    if curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-         --connect-timeout 20 --max-time 540 \
-         -H "Authorization: Bearer $GH_TOKEN" \
-         -H 'Accept: application/vnd.github+json' \
-         --output "$archive" "$url"; then
-        if [[ $(stat -c '%s' "$archive") == 4001431977 ]] &&
-            printf '%s  %s\n' "$ziphash" "$archive" | sha256sum -c -; then
+expected_bytes=4001431977
+# Preserve partial transfers on connection reset. A fresh API request obtains
+# a fresh signed redirect on each attempt. Never trust bytes until both hashes pass.
+for attempt in 1 2 3 4 5 6; do
+    offset=0
+    if [[ -f "$archive" ]]; then offset=$(stat -c '%s' "$archive"); fi
+    if (( offset > expected_bytes )); then rm -f -- "$archive"; offset=0; fi
+    echo "RC7_ARTIFACT_DOWNLOAD_ATTEMPT=$attempt offset=$offset"
+    rc=0
+    if (( offset < expected_bytes )); then
+        curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+             --connect-timeout 20 --max-time 180 --continue-at - \
+             -H "Authorization: Bearer $GH_TOKEN" \
+             -H 'Accept: application/vnd.github+json' \
+             --output "$archive" "$url" || rc=$?
+    fi
+    size=0
+    if [[ -f "$archive" ]]; then size=$(stat -c '%s' "$archive"); fi
+    echo "RC7_ARTIFACT_TRANSFER_RESULT rc=$rc bytes=$size"
+    if (( size == expected_bytes )); then
+        if printf '%s  %s\n' "$ziphash" "$archive" | sha256sum -c -; then
             verified=1
             break
         fi
-        echo "RC7_ARTIFACT_INCOMPLETE_OR_DIGEST_MISMATCH" >&2
-    else
-        echo "RC7_ARTIFACT_TRANSFER_FAILED" >&2
+        echo RC7_ARTIFACT_ZIP_DIGEST_MISMATCH >&2
+        rm -f -- "$archive"
+    elif (( rc == 33 || size > expected_bytes )); then
+        # Server rejected resumption, or transfer size impossible.
+        rm -f -- "$archive"
     fi
-    if [[ "$attempt" != 3 ]]; then sleep 3; fi
+    if [[ "$attempt" != 6 ]]; then sleep 3; fi
 done
 [[ "$verified" == 1 ]]
 echo RC7_ARTIFACT_ZIP_SHA256=pass
