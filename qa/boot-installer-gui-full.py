@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import json, os, pathlib, socket, subprocess, sys, time, shutil
-from gui_click_protocol import click_point
+from gui_click_protocol import input_target
 full = True
 mode, iso, out = sys.argv[1:]
 assert mode == 'secure'
@@ -160,15 +160,22 @@ try:
                 prefix=f'click-{sequence:06d}'
                 shot(prefix+'-before')
                 dimensions=tuple(map(int,subprocess.check_output(['identify','-format','%wx%h',str(out/(prefix+'-before.png'))],text=True).split('x')))
-                x,y=click_point(request,sequence,int(time.time()),dimensions,report,next_count)
-                print("QA_GUI_QMP_CLICK",sequence,request["label"],x,y,flush=True)
-                rpc('input-send-event',events=[
-                    {'type':'abs','data':{'axis':'x','value':round(x*32767/(dimensions[0]-1))}},
-                    {'type':'abs','data':{'axis':'y','value':round(y*32767/(dimensions[1]-1))}}])
-                time.sleep(.3)
-                rpc('input-send-event',events=[{'type':'btn','data':{'down':True,'button':'left'}}])
-                time.sleep(.12)
-                rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
+                method,point=input_target(request,sequence,int(time.time()),dimensions,report,next_count)
+                if method=="space":
+                    # The verified unique control has focus. Never guess a key,
+                    # press Enter on a default button, or inject unverified tabs.
+                    print("QA_GUI_QMP_FOCUSED_SPACE",sequence,request["label"],flush=True)
+                    key("spc")
+                else:
+                    x,y=point
+                    print("QA_GUI_QMP_CLICK",sequence,request["label"],x,y,flush=True)
+                    rpc('input-send-event',events=[
+                        {'type':'abs','data':{'axis':'x','value':round(x*32767/(dimensions[0]-1))}},
+                        {'type':'abs','data':{'axis':'y','value':round(y*32767/(dimensions[1]-1))}}])
+                    time.sleep(.3)
+                    rpc('input-send-event',events=[{'type':'btn','data':{'down':True,'button':'left'}}])
+                    time.sleep(.12)
+                    rpc('input-send-event',events=[{'type':'btn','data':{'down':False,'button':'left'}}])
                 if request["label"]=="next":next_count+=1
                 if request["label"]=="erase data and install":install_clicked=True
                 sequence+=1

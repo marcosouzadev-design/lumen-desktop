@@ -113,6 +113,25 @@ def control(items,label,roles=("button","push button"),prefix=False):
                 matches.append(node)
     assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches),[(role,name,state(node,Atspi.StateType.ENABLED),state(node,Atspi.StateType.SENSITIVE)) for node,role,name in items if name==label])
     return matches[0]
+def focused_control(node,label,role):
+    return (node.get_role_name()==role and
+            matches_label(norm(node.get_name()),label,prefix=(label=="use entire disk")) and
+            all(state(node,flag) for flag in (Atspi.StateType.SHOWING,
+                Atspi.StateType.ENABLED,Atspi.StateType.SENSITIVE,Atspi.StateType.FOCUSED)))
+def focus_for_input(node,component,label,role):
+    if not focused_control(node,label,role):
+        try:
+            print("GUI_FULL_FOCUS_REQUEST",label,Atspi.Component.grab_focus(component),flush=True)
+        except GLib.Error as e:
+            print("GUI_FULL_FOCUS_ERROR",label,str(e)[:200],flush=True)
+        for _ in range(10):
+            if focused_control(node,label,role): break
+            time.sleep(.2)
+    assert focused_control(node,label,role),("No verified keyboard focus",label,role)
+    # Validate a unique, live focused control in the actual installer document.
+    focused=[(r,n) for obj,r,n in snapshot() if state(obj,Atspi.StateType.FOCUSED)]
+    assert len(focused)==1 and focused[0][0]==role and matches_label(
+        focused[0][1],label,prefix=(label=="use entire disk")),("Ambiguous keyboard focus",focused)
 click_sequence=0
 def activate(node,label):
     # Firefox exposed a valid enabled button but zero AT-SPI actions in R3.
@@ -127,12 +146,22 @@ def activate(node,label):
     assert component is not None,label
     bounds=Atspi.Component.get_extents(component,Atspi.CoordType.SCREEN)
     x,y,width,height=map(int,(bounds.x,bounds.y,bounds.width,bounds.height))
-    assert x>=0 and y>=0 and width>=4 and height>=4,(label,x,y,width,height)
+    valid=x>=0 and y>=0 and width>=4 and height>=4
+    if not valid:
+        print("GUI_FULL_SCREEN_BOUNDS_UNAVAILABLE",label,(x,y,width,height),flush=True)
+        focus_for_input(node,component,label,role)
     if label=="erase data and install":
         guard()
     click_sequence+=1
     assert click_sequence<=12
-    data={"sequence":click_sequence,"label":label,"role":role,"bounds":[x,y,width,height],"created":int(time.time())}
+    data={"sequence":click_sequence,"label":label,"role":role,
+          "bounds":[x,y,width,height] if valid else None,"created":int(time.time())}
+    if not valid:
+        # No arbitrary keyboard instructions in the request. Host may send only
+        # Space, after the same semantic action gates and fresh focus marker.
+        assert focused_control(node,label,role)
+        data["focused"]=True
+        print(f"GUI_FULL_FOCUS_VERIFIED={click_sequence}:{label}",flush=True)
     # Same private QA USB already used for the evidence. Host only reads it.
     root=pathlib.Path(__file__).resolve().parent
     name=f"Q{click_sequence:06d}.TXT"

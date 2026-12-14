@@ -4,10 +4,10 @@ Exercise exact functions extracted from the driver; never initialize accessibili
 or invoke any actual installer control on the host.
 """
 import ast,pathlib,types,re,json,tempfile
-from gui_click_protocol import click_point
+from gui_click_protocol import click_point,input_target
 path=pathlib.Path(__file__).with_name("drive-installer-webui.py")
 tree=ast.parse(path.read_text())
-names={"norm","labels","matches_label","welcome_page","snapshot","activate","control","enabled_control","heading","page_text","target_visible","method_page","storage_page","review_page","has"}
+names={"norm","labels","matches_label","welcome_page","snapshot","activate","focused_control","focus_for_input","control","enabled_control","heading","page_text","target_visible","method_page","storage_page","review_page","has"}
 funcs=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
 assert len(funcs)==len(names)
 class Node:
@@ -41,7 +41,7 @@ button=Node("button","Next",())
 class Component:
     @staticmethod
     def get_extents(node,kind):return types.SimpleNamespace(x=100,y=200,width=80,height=30)
-env={"Atspi":types.SimpleNamespace(Text=Text,Action=Action,Component=Component,CoordType=types.SimpleNamespace(SCREEN=0),StateType=types.SimpleNamespace(SHOWING=1,ENABLED=2,SENSITIVE=3),get_desktop=lambda _:doc),
+env={"Atspi":types.SimpleNamespace(Text=Text,Action=Action,Component=Component,CoordType=types.SimpleNamespace(SCREEN=0),StateType=types.SimpleNamespace(SHOWING=1,ENABLED=2,SENSITIVE=3,FOCUSED=4),get_desktop=lambda _:doc),
      "GLib":types.SimpleNamespace(Error=RuntimeError),"re":re,
      "walk":lambda root:iter([doc,text,button]),"state":lambda *args:True}
 exec(compile(ast.Module(body=funcs,type_ignores=[]),str(path),"exec"),env)
@@ -118,3 +118,44 @@ assert not env["enabled_control"](fake(("button","apagar dados e instalar?")),"e
 assert env["matches_label"]("compreendo que todos os dados existentes serão apagados dos discos selecionados","i understand that all existing data will be erased from the selected disks")
 assert env["heading"](fake(("heading","instalado com sucesso")),"successfully installed")
 print("QA_GUI_PTBR_DISPATCH=pass")
+
+# Invalid screen coordinates must not create an unguarded click.
+class NoScreenComponent:
+    @staticmethod
+    def get_extents(node,kind):return types.SimpleNamespace(x=-1,y=-1,width=-1,height=-1)
+    @staticmethod
+    def grab_focus(node):return True
+env["Atspi"].Component=NoScreenComponent
+env["snapshot"]=lambda:[(ptnext,"button","próximo")]
+env["state"]=lambda node,which:True
+env["time"]=types.SimpleNamespace(time=lambda:1000,sleep=lambda _:None)
+with tempfile.TemporaryDirectory() as td:
+    env.update({"click_sequence":0,"__file__":str(pathlib.Path(td)/"FULL.PY")})
+    env["activate"](ptnext,"next")
+    req=json.loads((pathlib.Path(td)/"Q000001.TXT").read_text())
+    assert req["bounds"] is None and req["focused"] is True
+    report="GUI_FULL_PAGE=welcome\nGUI_FULL_FOCUS_VERIFIED=1:next"
+    assert input_target(req,1,1001,(1280,800),report,0)==("space",None)
+    for bad,ev,count in (
+        (req,"GUI_FULL_PAGE=welcome",0),
+        (dict(req,focused=False),report,0),
+        (dict(req,bounds=[0,0,10,10]),report,0),
+        (dict(req,key="ret"),report,0),
+        (dict(req,label="erase data and install"),report,0),
+        (req,report,1),
+    ):
+        try:input_target(bad,1,1001,(1280,800),ev,count)
+        except AssertionError:pass
+        else:raise AssertionError("Unsafe keyboard request accepted")
+    env["state"]=lambda node,which:which!=4
+    try:env["activate"](ptnext,"next")
+    except AssertionError:pass
+    else:raise AssertionError("Unfocused control accepted")
+    assert not (pathlib.Path(td)/"Q000002.TXT").exists()
+    env["state"]=lambda *args:True
+    env["snapshot"]=lambda:[(ptnext,"button","próximo"),(button,"button","next")]
+    try:env["activate"](ptnext,"next")
+    except AssertionError:pass
+    else:raise AssertionError("Ambiguous focus accepted")
+    assert not (pathlib.Path(td)/"Q000002.TXT").exists()
+print("QA_GUI_FOCUS_DISPATCH=pass")

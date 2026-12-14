@@ -2,8 +2,9 @@
 """Host-only validation of UI click requests from the disposable QA VM."""
 import json
 
-def click_point(request,sequence,now,dimensions,report,next_count):
-    assert set(request)=={"sequence","label","role","bounds","created"}
+def validate_action(request,sequence,now,dimensions,report,next_count):
+    base={"sequence","label","role","bounds","created"}
+    assert set(request)==base or set(request)==base|{"focused"}
     assert type(request["sequence"]) is int and request["sequence"]==sequence
     assert type(request["created"]) is int and -5<=now-request["created"]<=35,"Stale GUI input request"
     assert dimensions==(1280,800),"Unreviewed framebuffer geometry"
@@ -25,8 +26,19 @@ def click_point(request,sequence,now,dimensions,report,next_count):
             assert marker in lines,marker
     else:
         raise AssertionError("Unrecognized GUI action: "+str(label))
+def click_point(request,sequence,now,dimensions,report,next_count):
+    validate_action(request,sequence,now,dimensions,report,next_count)
+    assert "focused" not in request
     b=request["bounds"]
     assert isinstance(b,list) and len(b)==4 and all(type(v) is int for v in b)
     x,y,w,h=b
     assert x>=0 and y>=0 and w>=4 and h>=4 and x+w<=dimensions[0] and y+h<=dimensions[1],b
     return x+w//2,y+h//2
+
+def input_target(request,sequence,now,dimensions,report,next_count):
+    if "focused" not in request:
+        return "click",click_point(request,sequence,now,dimensions,report,next_count)
+    validate_action(request,sequence,now,dimensions,report,next_count)
+    assert request["focused"] is True and request["bounds"] is None
+    assert f'GUI_FULL_FOCUS_VERIFIED={sequence}:{request["label"]}' in report.splitlines()
+    return "space",None
