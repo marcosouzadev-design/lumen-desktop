@@ -23,6 +23,30 @@ guard()
 Atspi.init()
 def norm(value):
     return " ".join((value or "").split()).casefold()
+def labels(label):
+    # Exact aliases from upstream pt_BR.po and RC7 welcome accessibility evidence.
+    # Canonical QMP request labels remain English; unknown controls fail closed.
+    label=norm(label)
+    translations={
+        "next": ("próximo",),
+        "welcome": ("bem-vindo", "boas-vindas"),
+        "destination": ("destinação", "destino"),
+        "how would you like to install": ("como você gostaria de instalar",),
+        "use entire disk": ("usar todo o disco",),
+        "encryption": ("criptografia",),
+        "encrypt my data": ("criptografar meus dados",),
+        "review and install": ("revisar e instalar",),
+        "erase data and install": ("apagar dados e instalar",),
+        "installation type": ("tipo de instalação",),
+        "storage": ("armazenamento",),
+        "configuration is incomplete": ("a configuração está incompleta",),
+        "i understand that all existing data will be erased": ("compreendo que todos os dados existentes serão apagados",),
+        "i understand that all existing data will be erased from the selected disks": ("compreendo que todos os dados existentes serão apagados dos discos selecionados",),
+        "successfully installed": ("instalado com sucesso",),
+    }
+    return (label,)+translations.get(label,())
+def matches_label(name,label,prefix=False):
+    return any(name==x or (prefix and name.startswith(x+" ")) for x in labels(label))
 def walk(root):
     todo=[root]; seen=0
     while todo:
@@ -45,7 +69,7 @@ def snapshot():
         try:
             if node.get_role_name() not in ("document web","document frame"):continue
             if not state(node,Atspi.StateType.SHOWING):continue
-            if any(x in norm(node.get_name()) for x in ("installation","anaconda","fedora")):
+            if any(x in norm(node.get_name()) for x in ("installation","instalação","anaconda","fedora")):
                 docs.append(node)
         except GLib.Error:continue
     assert len(docs)==1,("Expected one visible installer document",len(docs))
@@ -84,7 +108,7 @@ def control(items,label,roles=("button","push button"),prefix=False):
     label=norm(label)
     matches=[]
     for node,role,name in items:
-        if role in roles and (name==label or (prefix and name.startswith(label+" "))):
+        if role in roles and matches_label(name,label,prefix):
             if state(node,Atspi.StateType.ENABLED) and state(node,Atspi.StateType.SENSITIVE):
                 matches.append(node)
     assert len(matches)==1,("Ambiguous or missing enabled control",label,len(matches),[(role,name,state(node,Atspi.StateType.ENABLED),state(node,Atspi.StateType.SENSITIVE)) for node,role,name in items if name==label])
@@ -98,7 +122,7 @@ def activate(node,label):
         assert state(node,flag),(label,flag)
     actual=norm(node.get_name())
     role=node.get_role_name()
-    assert actual==norm(label) or (label=="use entire disk" and actual.startswith(label+" ")),(label,actual)
+    assert matches_label(actual,label,prefix=(label=="use entire disk")),(label,actual)
     component=node.get_component_iface()
     assert component is not None,label
     bounds=Atspi.Component.get_extents(component,Atspi.CoordType.SCREEN)
@@ -128,14 +152,14 @@ def enabled_control(items,label,roles=("button","push button")):
 def next_page(items):
     activate(control(items,"next"),"next")
 def has(items,text):
-    return norm(text) in page_text(items)
+    return any(x in page_text(items) for x in labels(text))
 def target_visible(items):
     text=page_text(items)
     # Never accept another visible disk identity in the selected-destination
     # or review summary. The blank QA USB must not be a destination.
     return bool(re.search(r"\b(?:vda\d*|lumenguiqa)\b",text)) and not re.search(r"\b(?:sd[a-z]\d*|vd[b-z]\d*|nvme\d+n\d+(?:p\d+)?|mmcblk\d+(?:p\d+)?|lumenqa)\b",text)
 def heading(items,text):
-    return any(role=="heading" and norm(text) in name for _,role,name in items)
+    return any(role=="heading" and any(x in name for x in labels(text)) for _,role,name in items)
 def method_page(items):
     # Version 90 InstallationDestination and InstallationScenario headings.
     return heading(items,"destination") and heading(items,"how would you like to install") and target_visible(items)
@@ -150,7 +174,13 @@ def ready(predicate,label):
     return wait_for(lambda a:predicate(a) and enabled_control(a,"next"),label)
 radio_roles=("radio button",)
 check_roles=("check box","checkbox")
-welcome=ready(lambda a:heading(a,"welcome") and has(a,"english (united states)"),"welcome")
+def welcome_page(items):
+    # Both observed locales, without changing language or keyboard settings.
+    return (heading(items,"welcome") and
+            (has(items,"english (united states)") or
+             (has(items,"português (brasil)") and
+              any(role=="paragraph" and name=="br" for _,role,name in items))))
+welcome=ready(welcome_page,"welcome")
 next_page(welcome)
 method=wait_for(lambda a:method_page(a) and has(a,"use entire disk"),"method")
 radio=control(method,"use entire disk",radio_roles,prefix=True)
@@ -170,7 +200,7 @@ guard()
 # would be destroyed. Accept only its exact documented text, if present.
 confirm_labels=("i understand that all existing data will be erased",
                 "i understand that all existing data will be erased from the selected disks")
-found=[name for _,role,name in review if role in check_roles and name in confirm_labels]
+found=[label for _,role,name in review if role in check_roles for label in confirm_labels if matches_label(name,label)]
 assert len(found)<=1,found
 if found:
     confirm=control(review,found[0],check_roles)

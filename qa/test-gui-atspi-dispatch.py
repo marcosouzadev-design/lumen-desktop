@@ -7,7 +7,7 @@ import ast,pathlib,types,re,json,tempfile
 from gui_click_protocol import click_point
 path=pathlib.Path(__file__).with_name("drive-installer-webui.py")
 tree=ast.parse(path.read_text())
-names={"norm","snapshot","activate","control","enabled_control","heading","page_text","target_visible","method_page","storage_page","review_page","has"}
+names={"norm","labels","matches_label","welcome_page","snapshot","activate","control","enabled_control","heading","page_text","target_visible","method_page","storage_page","review_page","has"}
 funcs=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
 assert len(funcs)==len(names)
 class Node:
@@ -87,3 +87,34 @@ assert env["review_page"](review)
 assert not env["review_page"](review+fake(("heading","configuration is incomplete")))
 assert not env["review_page"](review+fake(("text","sda1")))
 print("QA_GUI_ATSPI_DISPATCH=pass (accessibility and QMP request guards)")
+
+# RC7 real PT-BR welcome labels and upstream translation aliases.
+ptnext=Node("button","Próximo")
+ptwelcome=fake(("heading","bem-vindo. vamos instalar o lumen desktop agora."),
+               ("menu item","português (brasil)"),("paragraph","br"))
+assert env["welcome_page"](ptwelcome)
+assert not env["welcome_page"](ptwelcome[:-1])
+assert env["control"]([(ptnext,"button","próximo")],"next") is ptnext
+assert not env["enabled_control"]([(ptnext,"button","próximo"),(button,"button","next")],"next")
+assert not env["enabled_control"](fake(("button","próximo passo")),"next")
+with tempfile.TemporaryDirectory() as td:
+    env.update({"click_sequence":0,"__file__":str(pathlib.Path(td)/"FULL.PY")})
+    env["activate"](ptnext,"next")
+    req=json.loads((pathlib.Path(td)/"Q000001.TXT").read_text())
+    assert req["label"]=="next"
+    assert click_point(req,1,1001,(1280,800),"GUI_FULL_PAGE=welcome",0)==(140,215)
+ptmethod=fake(("heading","destinação"),("heading","como você gostaria de instalar?"),
+              ("text","virtio disk (vda)"),("radio button","usar todo o disco"))
+assert env["method_page"](ptmethod)
+assert not env["method_page"](ptmethod+fake(("text","sda")))
+assert env["matches_label"]("usar todo o disco","use entire disk")
+assert env["storage_page"](fake(("heading","criptografia"),("check box","criptografar meus dados")))
+ptreview=fake(("list item","4revisar e instalar"),("button","apagar dados e instalar"),
+              ("text","tipo de instalação"),("text","armazenamento"),("text","vda"))
+assert env["review_page"](ptreview)
+assert not env["review_page"](ptreview+fake(("heading","a configuração está incompleta")))
+assert not env["review_page"](ptreview+fake(("text","nvme0n1")))
+assert not env["enabled_control"](fake(("button","apagar dados e instalar?")),"erase data and install")
+assert env["matches_label"]("compreendo que todos os dados existentes serão apagados dos discos selecionados","i understand that all existing data will be erased from the selected disks")
+assert env["heading"](fake(("heading","instalado com sucesso")),"successfully installed")
+print("QA_GUI_PTBR_DISPATCH=pass")

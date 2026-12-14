@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 interactive graphical install qualification
+name: Lumen Desktop - RC7 interactive graphical install qualification PT-BR
 on:
   workflow_dispatch:
   push:
@@ -22,7 +22,8 @@ jobs:
       - name: Validate accessibility dispatch before ISO download
         run: |
           python3 -m py_compile qa/drive-installer-webui.py qa/gui_click_protocol.py qa/boot-installer-gui-full.py
-          python3 qa/test-gui-atspi-dispatch.py
+          python3 qa/test-gui-atspi-dispatch.py | tee /tmp/gui-source-gate.txt
+          grep -Fx 'QA_GUI_PTBR_DISPATCH=pass' /tmp/gui-source-gate.txt
       - name: Gate report parser and exact RC7 artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
