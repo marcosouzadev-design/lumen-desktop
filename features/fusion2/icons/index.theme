@@ -1,0 +1,13 @@
+[Icon Theme]
+Name=Lumen Fusion
+Comment=Lumen Desktop application identity with Breeze fallback
+Comment[pt_BR]=Identidade visual do Lumen Desktop com herança Breeze
+Inherits=breeze,hicolor
+Directories=scalable/apps
+
+[scalable/apps]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=256
+Context=Applications

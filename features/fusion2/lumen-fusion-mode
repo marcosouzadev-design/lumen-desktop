@@ -17,9 +17,36 @@ esac
 for tool in plasma-apply-colorscheme plasma-apply-desktoptheme kreadconfig6; do
     command -v "$tool" >/dev/null || exit 2
 done
-# Only change appearance explicitly requested; wallpaper, panels and shortcuts stay untouched.
-plasma-apply-colorscheme "$scheme"
-plasma-apply-desktoptheme "$plasma"
-actual=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
-[[ "$actual" == "$scheme" ]] || { echo "Falha na leitura do tema: $actual" >&2; exit 1; }
-echo "LUMEN_FUSION_MODE=$choice"
+# Only change the two named appearance settings. Never reset panels, icons,
+# wallpaper or shortcuts, and never run automatically at login.
+read_scheme() { kreadconfig6 --file kdeglobals --group General --key ColorScheme; }
+read_panel() { kreadconfig6 --file plasmarc --group Theme --key name; }
+old_scheme=$(read_scheme)
+old_panel=$(read_panel)
+# A failed change must not be reported as success. Restore previous named
+# schemes best-effort; this does not snapshot every custom palette override.
+if plasma-apply-colorscheme "$scheme" &&
+   plasma-apply-desktoptheme "$plasma" &&
+   [[ "$(read_scheme)" == "$scheme" && "$(read_panel)" == "$plasma" ]]; then
+    echo "LUMEN_FUSION_MODE=$choice"
+    exit 0
+fi
+echo "Falha ao aplicar ou confirmar o tema solicitado." >&2
+restored=1
+# KDE normally persists these keys; if they were absent, do not guess defaults.
+if [[ -n "$old_scheme" ]]; then
+    plasma-apply-colorscheme "$old_scheme" || restored=0
+else
+    restored=0
+fi
+if [[ -n "$old_panel" ]]; then
+    plasma-apply-desktoptheme "$old_panel" || restored=0
+else
+    restored=0
+fi
+if [[ "$restored" == 1 && "$(read_scheme)" == "$old_scheme" && "$(read_panel)" == "$old_panel" ]]; then
+    echo "LUMEN_FUSION_MODE_ROLLBACK=named-settings-restored" >&2
+else
+    echo "LUMEN_FUSION_MODE_ROLLBACK=incomplete" >&2
+fi
+exit 1

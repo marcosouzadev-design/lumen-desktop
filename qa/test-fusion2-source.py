@@ -32,4 +32,20 @@ assert "Append" not in favorites
 for name in favorites["Prepend"].strip(";").split(";"):
     assert (o/"usr/share/applications"/name).is_file()
 print("FUSION2_SUPER_DEFAULT_FAVORITES=pass; runtime pending")
+assert g["Icons"]["Theme"]=="LumenFusion"
+assert "[kdeglobals][Icons]\nTheme=LumenFusion\n" in d.read_text()
+icons=o/"usr/share/icons/LumenFusion"
+idx=cfg("usr/share/icons/LumenFusion/index.theme")
+assert idx["Icon Theme"]["Inherits"]=="breeze,hicolor"
+assert idx["Icon Theme"]["Directories"]=="scalable/apps"
+assert idx["scalable/apps"]["Type"]=="Scalable"
+assert idx["scalable/apps"]["Context"]=="Applications"
+assets=[icons/"scalable/apps/preferences-system.svg",
+        icons/"scalable/apps/lumen-appearance.svg",
+        o/"usr/share/icons/hicolor/scalable/apps/lumen-center.svg"]
+for p in assets:
+    assert ET.parse(p).getroot().attrib["viewBox"]=="0 0 128 128"
+assert len({p.read_bytes() for p in assets})==3
+assert cfg("usr/share/applications/lumen-fusion-mode.desktop")["Desktop Entry"]["Icon"]=="lumen-appearance"
+print("FUSION2_ICON_THEME_SOURCE=pass; runtime pending")
 print("FUSION2_SOURCE_CONFIG=pass; runtime pending")

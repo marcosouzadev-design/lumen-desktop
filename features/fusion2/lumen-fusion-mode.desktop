@@ -5,6 +5,6 @@ Name[pt_BR]=Aparência Lumen
 Comment=Choose the Fusion color mode
 Comment[pt_BR]=Escolha o modo escuro ou claro do Fusion
 Exec=/usr/bin/lumen-fusion-mode
-Icon=preferences-desktop-theme
+Icon=lumen-appearance
 Terminal=false
 Categories=Settings;DesktopSettings;

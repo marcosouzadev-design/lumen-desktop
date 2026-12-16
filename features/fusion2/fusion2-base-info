@@ -2,4 +2,10 @@
 # Display the real base version without modifying os-release technical identifiers.
 set -euo pipefail
 . /usr/lib/os-release
-printf 'Base tecnológica:\nFedora Kinoite %s\n' "$VERSION_ID"
+# KDE requests an English diagnostic copy via LANGUAGE=en_US:C.
+lang=${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}}
+case "$lang" in
+    pt* ) label='Base tecnológica:' ;;
+    * ) label='Technology base:' ;;
+esac
+printf '%s\nFedora Kinoite %s\n' "$label" "$VERSION_ID"

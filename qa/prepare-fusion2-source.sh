@@ -22,6 +22,10 @@ install -D -m 0644 "$here/live-kxkbrc" "$overlay/usr/share/lumen/fusion2/live-kx
 printf '%s\n' America/Sao_Paulo > "$overlay/usr/share/lumen/fusion2/live-timezone"
 install -D -m 0644 "$here/lumen-center.desktop" "$overlay/usr/share/applications/lumen-center.desktop"
 install -D -m 0644 "$here/kicker-extra-favoritesrc" "$overlay/etc/xdg/kicker-extra-favoritesrc"
+# A small inherited icon theme, not a replacement for KDE's icon inventory.
+for asset in index.theme scalable/apps/preferences-system.svg scalable/apps/lumen-appearance.svg; do
+    install -D -m 0644 "$here/icons/$asset" "$overlay/usr/share/icons/LumenFusion/$asset"
+done
 python3 - "$overlay" "$dest" "$here" <<'PY'
 import pathlib,sys
 o,d,h=map(pathlib.Path,sys.argv[1:])
@@ -41,11 +45,15 @@ for group in dark:
     if group=="DEFAULT": continue
     if not cfg.has_section(group): cfg.add_section(group)
     for k,v in dark[group].items(): cfg[group][k]=v
+if not cfg.has_section("Icons"): cfg.add_section("Icons")
+cfg["Icons"]["Theme"]="LumenFusion"
 with old.open("w") as f: cfg.write(f,space_around_delimiters=False)
 defaults=d/"contents/defaults"
 s=defaults.read_text()
 assert s.count("ColorScheme=LumenFusion\n")==1
-defaults.write_text(s.replace("ColorScheme=LumenFusion\n","ColorScheme=LumenFusionDark\n"))
+assert s.count("[kdeglobals][Icons]\nTheme=breeze\n")==1
+defaults.write_text(s.replace("ColorScheme=LumenFusion\n","ColorScheme=LumenFusionDark\n").replace(
+    "[kdeglobals][Icons]\nTheme=breeze\n","[kdeglobals][Icons]\nTheme=LumenFusion\n"))
 wrapper=(h/"first-layout.js").read_text()
 assert wrapper.count("/* LUMEN_FUSION2_LAYOUT_BODY */")==1
 (d/"contents/layouts/org.kde.plasma.desktop-layout.js").write_text(wrapper.replace("/* LUMEN_FUSION2_LAYOUT_BODY */",(h/"layout.js").read_text()))
