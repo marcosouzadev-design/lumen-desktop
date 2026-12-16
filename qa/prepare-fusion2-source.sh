@@ -21,6 +21,7 @@ install -D -m 0755 "$here/fusion2-base-info" "$overlay/usr/libexec/lumen/fusion2
 install -D -m 0644 "$here/live-kxkbrc" "$overlay/usr/share/lumen/fusion2/live-kxkbrc"
 printf '%s\n' America/Sao_Paulo > "$overlay/usr/share/lumen/fusion2/live-timezone"
 install -D -m 0644 "$here/lumen-center.desktop" "$overlay/usr/share/applications/lumen-center.desktop"
+install -D -m 0644 "$here/kicker-extra-favoritesrc" "$overlay/etc/xdg/kicker-extra-favoritesrc"
 python3 - "$overlay" "$dest" "$here" <<'PY'
 import pathlib,sys
 o,d,h=map(pathlib.Path,sys.argv[1:])

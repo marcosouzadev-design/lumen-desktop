@@ -16,7 +16,14 @@ for(const screens of [1,2]){
  assert.equal(f.ps.length,1);
  const p=f.ps[0];assert.equal(p.location,"bottom");assert.equal(p.height,48);assert.equal(p.lengthMode,"fill");assert.equal(p.screen,0);
  assert.equal(p.widgets.map(w=>w.type.split(".").pop()).join(","),"panelspacer,kickoff,icontasks,panelspacer,systemtray,digitalclock");
- assert.equal(p.widgets[1].icon,"lumen-desktop");
+ const superMenu=p.widgets[1];
+ const expected={icon:"lumen-desktop",menuLabel:"",appNameFormat:0,
+   favoritesDisplay:0,applicationsDisplay:1,alphaSort:true,primaryActions:3,
+   showActionButtonCaptions:true,compactMode:false,switchCategoryOnHover:false,pin:false};
+ for(const [key,value] of Object.entries(expected))assert.strictEqual(superMenu[key],value,key);
+ assert(!Object.hasOwn(superMenu,"favorites"));
+ assert(!Object.hasOwn(superMenu,"favoritesPortedToKAstats"));
+ assert(!Object.hasOwn(superMenu,"systemFavorites"));
  assert(p.widgets[2].launchers.includes("applications:lumen-center.desktop"));
  for(const d of f.ds)assert.equal(d.Image,"file:///usr/share/lumen/branding/aurora-dark.svg");
 }
@@ -24,3 +31,4 @@ let f=fixture(1,true);vm.runInNewContext(first,f.ctx);assert.strictEqual(f.ps[0]
 f=fixture(1,true,"systemtray");assert.throws(()=>vm.runInNewContext(layout,f.ctx));assert.equal(f.ps.length,1);assert.strictEqual(f.ps[0],f.old);
 f=fixture(1,true);f.ctx.knownWidgetTypes.pop();assert.throws(()=>vm.runInNewContext(layout,f.ctx));assert.strictEqual(f.ps[0],f.old);
 console.log("FUSION2_LAYOUT_MOCK=pass (5 scenarios)");
+console.log("FUSION2_SUPER_NATIVE_CONFIG=pass; runtime pending");

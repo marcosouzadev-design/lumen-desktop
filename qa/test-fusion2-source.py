@@ -25,4 +25,11 @@ r=cfg("usr/share/lumen/fusion2/live-kxkbrc")["Layout"]
 assert r["Model"]=="abnt2" and r["LayoutList"]=="br,us,us" and r["VariantList"]==",,intl"
 assert (o/"usr/share/lumen/fusion2/live-timezone").read_text()=="America/Sao_Paulo\n"
 assert not (o/"etc/xdg/kxkbrc").exists(), "Do not override installer choice in installed image"
+favorites=cfg("etc/xdg/kicker-extra-favoritesrc")["General"]
+assert favorites["Prepend"]=="lumen-center.desktop;lumen-fusion-mode.desktop;"
+assert favorites["IgnoreDefaults"]=="false"
+assert "Append" not in favorites
+for name in favorites["Prepend"].strip(";").split(";"):
+    assert (o/"usr/share/applications"/name).is_file()
+print("FUSION2_SUPER_DEFAULT_FAVORITES=pass; runtime pending")
 print("FUSION2_SOURCE_CONFIG=pass; runtime pending")

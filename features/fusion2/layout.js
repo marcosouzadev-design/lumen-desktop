@@ -22,7 +22,17 @@
         panel.alignment="center";
         panel.floating=false;
         add("panelspacer").writeConfig("expanding",true);
-        add("kickoff").writeConfig("icon","lumen-desktop");
+        // Native Kickoff: no additional resident process or private QML fork.
+        // Values from the upstream Kickoff General KConfig schema.
+        const superMenu=add("kickoff");
+        for (const [key,value] of Object.entries({
+            icon:"lumen-desktop", menuLabel:"",
+            appNameFormat:0, favoritesDisplay:0, applicationsDisplay:1,
+            alphaSort:true, primaryActions:3, showActionButtonCaptions:true,
+            compactMode:false, switchCategoryOnHover:false, pin:false
+        })) superMenu.writeConfig(key,value);
+        // Favorites themselves use KDE's distro-default mechanism; do not
+        // directly rewrite the user's KActivities database.
         const tasks=add("icontasks");
         const apps=["preferred://browser","preferred://filemanager"];
         for (const name of ["lumen-center.desktop","systemsettings.desktop"])
