@@ -29,6 +29,8 @@
 #include <QPalette>
 #include <QSpacerItem>
 #include <QStyle>
+#include <QResizeEvent>
+#include <QHash>
 #include <unistd.h>
 
 struct Entry { QString id, group, title, description, icon; };
@@ -48,10 +50,10 @@ static const QVector<Entry> entries = {
     {"hardware","Dispositivos","Hardware","Informações de hardware e drivers","computer"},
     {"updates","Segurança","Atualizações","Estado das atualizações atômicas — consulta","system-software-update"},
     {"security","Segurança","Diagnóstico de segurança","Proteções do sistema","security-high"},
-    {"av","Segurança","Antivírus","Estado e assinaturas do ClamAV","security-high"},
-    {"vm","Compatibilidade","Máquinas virtuais","Máquinas virtuais na sessão do usuário","computer"},
+    {"av","Segurança","Antivírus complementar","Consultar disponibilidade e opções do scanner","security-high"},
+    {"vm","Compatibilidade","Máquinas virtuais","Gerenciar VMs na sessão do usuário","computer"},
     {"apps","Compatibilidade","Windows e jogos","Aplicativos opcionais, Wine e Proton","applications-games"},
-    {"layout","Aparência","Lumen Signature","Aplicar layout após confirmação","preferences-desktop-theme"},
+    {"layout","Aparência","Layout Lumen","Aplicar layout após confirmação","preferences-desktop-theme"},
     {"appearance","Aparência","Lumen Aurora","Selecionar papel de parede","preferences-desktop-wallpaper"},
     {"logs","Diagnóstico","Logs","Consultar logs do sistema","text-x-log"},
     {"services","Diagnóstico","Serviços","Consultar unidades do sistema","system-run"},
@@ -64,9 +66,35 @@ static QString folded(QString s) {
     for (const QChar c:s) if (c.category()!=QChar::Mark_NonSpacing && c.category()!=QChar::Mark_SpacingCombining && c.category()!=QChar::Mark_Enclosing) result+=c;
     return result.toCaseFolded().simplified();
 }
+static QString actionKind(const QString &id) {
+    static const QSet<QString> reports={"network","datetime","users","printers","storage",
+        "memory","failed","services","updates","security"};
+    if(reports.contains(id)) return "Consulta";
+    if(id=="disks" || id=="layout") return "Exige confirmação";
+    return "Ferramenta";
+}
+static QString keywords(const QString &id) {
+    static const QHash<QString,QString> aliases={
+        {"memory","ram uso consumo paginação"},
+        {"processes","cpu desempenho tarefas"},
+        {"network","internet wifi ethernet conexão"},
+        {"datetime","relógio fuso horário ntp"},
+        {"storage","ssd nvme hd espaço partição"},
+        {"disks","ssd nvme hd particionar"},
+        {"hardware","drivers gpu vídeo processador"},
+        {"security","selinux secure boot firewall proteção"},
+        {"updates","bootc atualização rollback"},
+        {"av","clamav vírus scanner"},
+        {"apps","wine proton exe windows"},
+        {"vm","virtualização qemu kvm"},
+        {"layout","super barra tarefas fusion signature"},
+        {"appearance","wallpaper fundo desktop papel parede"}
+    };
+    return aliases.value(id);
+}
 static bool matches(const Entry &e,const QString &category,const QString &query) {
     if(category!=groups.first() && e.group!=category) return false;
-    const QString text=folded(e.title+" "+e.description+" "+e.group);
+    const QString text=folded(e.title+" "+e.description+" "+e.group+" "+keywords(e.id));
     for(const auto &term:folded(query).split(' ',Qt::SkipEmptyParts))
         if(!text.contains(term)) return false;
     return true;
@@ -76,7 +104,8 @@ class Center : public QWidget {
     QLineEdit *search;
     QLabel *count;
     QLabel *sectionTitle;
-    QGridLayout *cards;
+    QGridLayout *cards=nullptr;
+    int columns=2;
     bool testMode;
 public:
     QStringList visibleActions;
@@ -99,10 +128,12 @@ public:
         side->setCurrentRow(0); body->addWidget(side);
         auto *main=new QVBoxLayout; body->addLayout(main,1);
         search=new QLineEdit; search->setPlaceholderText("Pesquisar em todas as ferramentas… (Ctrl+F)"); search->setClearButtonEnabled(true);
-        search->setAccessibleName("Pesquisar todas as ferramentas"); main->addWidget(search);
+        search->setAccessibleName("Pesquisar todas as ferramentas");
+        search->setAccessibleDescription("Pesquisa global por nomes, categorias e termos como RAM, Wi-Fi e Wine.");
+        main->addWidget(search);
         sectionTitle=new QLabel; QFont sectionFont=sectionTitle->font(); sectionFont.setPointSize(16); sectionFont.setBold(true); sectionTitle->setFont(sectionFont);
         main->addWidget(sectionTitle);
-        count=new QLabel; main->addWidget(count);
+        count=new QLabel; count->setAccessibleName("Quantidade de ferramentas encontradas"); main->addWidget(count);
         auto *findShortcut=new QShortcut(QKeySequence::Find,this);
         connect(findShortcut,&QShortcut::activated,this,[this]{search->setFocus();search->selectAll();});
         auto *clearShortcut=new QShortcut(QKeySequence(Qt::Key_Escape),search);
@@ -124,8 +155,19 @@ public:
         connect(search,&QLineEdit::textChanged,this,[this](const QString&){refresh();});
         refresh();
     }
+    int gridColumns() const { return columns; }
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        const int wanted=event->size().width()<850?1:2;
+        if(cards && wanted!=columns) refresh();
+    }
+public:
     void choose(int row,const QString &query) { side->setCurrentRow(row); search->setText(query); refresh(); }
     void refresh() {
+        columns=width()<850?1:2;
+        cards->setColumnStretch(0,1);
+        cards->setColumnStretch(1,columns==2?1:0);
         while(auto *item=cards->takeAt(0)) { delete item->widget(); delete item; }
         visibleActions.clear();
         const auto *selected=side->currentItem();
@@ -145,8 +187,12 @@ public:
             auto *title=new QLabel(e.title); QFont f=title->font(); f.setBold(true); title->setFont(f); title->setWordWrap(true);
             header->addWidget(title,1); layout->addLayout(header);
             auto *description=new QLabel(e.description); description->setWordWrap(true); layout->addWidget(description,1);
-            if(searching){auto *category=new QLabel(e.group);layout->addWidget(category);}
-            auto *open=new QPushButton("Abrir");
+            const QString kind=actionKind(e.id);
+            auto *category=new QLabel(searching?e.group+" · "+kind:kind);
+            category->setWordWrap(true);
+            category->setAccessibleName(kind);
+            layout->addWidget(category);
+            auto *open=new QPushButton(kind=="Consulta"?"Consultar":"Abrir");
             open->setAccessibleName("Abrir "+e.title); open->setProperty("lumenAction",e.id);
             layout->addWidget(open,0,Qt::AlignLeft);
             connect(open,&QPushButton::clicked,this,[this,id=e.id]{
@@ -156,13 +202,17 @@ public:
                     QMessageBox::warning(this,"Lumen Center","Ferramenta indisponível.");
             });
             card->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Maximum);
-            cards->addWidget(card,index/2,index%2,1,matchCount==1?2:1,Qt::AlignTop);
+            cards->addWidget(card,index/columns,index%columns,1,matchCount==1?columns:1,Qt::AlignTop);
         }
         count->setText(QString::number(visibleActions.size())+(visibleActions.size()==1?" ferramenta":" ferramentas"));
-        if(visibleActions.isEmpty()) cards->addWidget(new QLabel("Nenhuma ferramenta encontrada."),0,0,1,2);
+        if(visibleActions.isEmpty()) {
+            auto *empty=new QLabel("Nenhuma ferramenta encontrada. Tente outro nome ou termo de pesquisa.");
+            empty->setWordWrap(true);
+            cards->addWidget(empty,0,0,1,columns);
+        }
         // The remaining viewport height belongs to a spacer, not to tool cards.
         cards->addItem(new QSpacerItem(0,0,QSizePolicy::Minimum,QSizePolicy::Expanding),
-                       qMax(1,(int(visibleActions.size())+1)/2),0,1,2);
+                       qMax(1,(int(visibleActions.size())+columns-1)/columns),0,1,columns);
     }
     QString lastTestAction;
 };
@@ -178,6 +228,16 @@ int main(int argc,char **argv) {
         QSet<QString> ids;
         for(const auto &e:entries) { if(ids.contains(e.id)||!groups.contains(e.group)) return 1; ids.insert(e.id); }
         if(ids.size()!=23 || window.visibleActions.size()!=23) return 1;
+        if(actionKind("memory")!="Consulta" || actionKind("disks")!="Exige confirmação" ||
+           actionKind("settings")!="Ferramenta") return 1;
+        window.choose(0,"ram swap"); if(window.visibleActions!=QStringList{"memory"}) return 1;
+        window.choose(0,"wine proton"); if(window.visibleActions!=QStringList{"apps"}) return 1;
+        window.choose(0,"selinux firewall"); if(window.visibleActions!=QStringList{"security"}) return 1;
+        window.resize(680,450); window.choose(0,"");
+        if(window.gridColumns()!=1 || window.visibleActions.size()!=23) return 1;
+        window.resize(1000,660); window.choose(0,"");
+        if(window.gridColumns()!=2 || window.visibleActions.size()!=23) return 1;
+        qInfo("LUMEN_CENTER_RESPONSIVE_SEARCH=pass");
         window.choose(7,""); if(window.visibleActions.size()!=2) return 1;
         window.choose(0,"memoria swap"); if(window.visibleActions!=QStringList{"memory"}) return 1;
         bool clicked=false;
@@ -198,7 +258,7 @@ int main(int argc,char **argv) {
             window.choose(6,""); app.processEvents();
             if(!window.grab().save(dir.filePath("center-security.png"))) return 1;
             window.resize(680,450); window.choose(2,"memoria swap"); app.processEvents();
-            if(!window.grab().save(dir.filePath("center-search-compact.png"))) return 1;
+            if(window.gridColumns()!=1 || !window.grab().save(dir.filePath("center-search-compact.png"))) return 1;
             window.close(); window.resize(1000,660); window.choose(0,"");
             qInfo("LUMEN_CENTER_PREVIEWS=pass");
         }

@@ -75,7 +75,11 @@ if theme_trial:
     style=[x.partition("=")[2].casefold() for x in markers if x.startswith("QA_CENTER_STYLE=")]
     icons=[x.partition("=")[2].casefold() for x in markers if x.startswith("QA_CENTER_ICON_THEME=")]
     assert len(style)==len(icons)==1,(style,icons)
-    assert style[0]=="breeze" and icons[0] in {"breeze","breeze-dark"},(style,icons)
+    expected={"breeze","breeze-dark"}
+    # Candidate supplies LumenFusion as default; historical ISO gates unchanged.
+    if pathlib.Path("/usr/share/icons/LumenFusion/index.theme").is_file():
+        expected={"lumenfusion"}
+    assert style[0]=="breeze" and icons[0] in expected,(style,icons,expected)
     print("QA_CENTER_SESSION_THEME=pass",flush=True)
 with tempfile.TemporaryDirectory(prefix="lumen-center-qa-") as td:
     root=pathlib.Path(td)
