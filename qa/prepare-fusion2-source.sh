@@ -69,6 +69,8 @@ s=launcher.read_text()
 assert s.count("Aplicar Lumen Signature?")==1
 launcher.write_text(s.replace("Aplicar Lumen Signature?","Aplicar Lumen Fusion 2?"))
 PY
+# Optional decoration until the exact base plugin and live window controls pass.
+python3 "$(dirname "$(realpath "$0")")/prepare-fusion2-decoration.py" "$root"
 node --check "$overlay/usr/share/lumen/layout.js"
 node --check "$dest/contents/layouts/org.kde.plasma.desktop-layout.js"
 echo FUSION2_SOURCE_STAGED=pass

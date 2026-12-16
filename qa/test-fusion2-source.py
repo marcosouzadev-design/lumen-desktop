@@ -48,4 +48,26 @@ for p in assets:
 assert len({p.read_bytes() for p in assets})==3
 assert cfg("usr/share/applications/lumen-fusion-mode.desktop")["Desktop Entry"]["Icon"]=="lumen-appearance"
 print("FUSION2_ICON_THEME_SOURCE=pass; runtime pending")
+decor=o/"usr/share/aurorae/themes/LumenFusion"
+assert "Name=Lumen Fusion\n" in (decor/"metadata.desktop").read_text()
+rc=cfg("usr/share/aurorae/themes/LumenFusion/LumenFusionrc")
+assert rc["Layout"]["ButtonWidth"]=="40" and rc["Layout"]["ButtonHeight"]=="32"
+assert rc["General"]["Animation"]=="0"
+def svg_ids(name):
+    root=ET.parse(decor/name).getroot()
+    ids=[e.attrib["id"] for e in root.iter() if "id" in e.attrib]
+    assert len(ids)==len(set(ids))
+    return set(ids)
+assert svg_ids("decoration.svg")=={
+    p+"-"+s for p in ("decoration","decoration-inactive","decoration-maximized","decoration-maximized-inactive")
+    for s in ("topleft","top","topright","left","center","right","bottomleft","bottom","bottomright")}
+buttons=("minimize","maximize","restore","close","menu","appmenu","alldesktops","keepabove","keepbelow","shade","help")
+for name in buttons:
+    assert svg_ids(name+".svg")=={state+"-center" for state in ("active","hover","pressed","inactive","hover-inactive","pressed-inactive","deactivated","deactivated-inactive")}
+assert "fill=\"#b42336\"" in (decor/"close.svg").read_text()
+# Keep previously approved Breeze default until exact native runtime is qualified.
+assert "library=org.kde.breeze\n" in d.read_text()
+assert "theme=Breeze\n" in d.read_text()
+assert "ButtonsOnRight=IAX" in d.read_text()
+print("FUSION2_DECORATION_SOURCE=pass; optional assets; runtime pending")
 print("FUSION2_SOURCE_CONFIG=pass; runtime pending")
