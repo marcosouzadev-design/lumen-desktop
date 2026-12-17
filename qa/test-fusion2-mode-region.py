@@ -13,11 +13,12 @@ with tempfile.TemporaryDirectory() as td:
     stub("kdialog",'echo "$CHOICE"; exit "$CANCEL"')
     stub("plasma-apply-colorscheme",'echo "$1" > "$STATE"; if [ "$FAIL" = color ] && [ "$1" = LumenFusionDark ]; then exit 1; fi')
     stub("plasma-apply-desktoptheme",'if [ "$FAIL" = panel ] && [ "$1" = breeze-dark ]; then echo "$1" > "$PANEL"; exit 1; fi; if [ "$FAIL" = readback ] && [ "$1" = breeze-dark ]; then echo unexpected > "$PANEL"; else echo "$1" > "$PANEL"; fi')
-    stub("kreadconfig6",'if [ "$2" = kdeglobals ]; then cat "$STATE"; elif [ "$2" = plasmarc ]; then cat "$PANEL"; else exit 2; fi')
-    state,panel=p/"state",p/"panel"
-    before=("LumenFusion","default")
+    stub("plasma-changeicons",'echo "$1" > "$ICONS"; if [ "$FAIL" = icons ] && [ "$1" = LumenFusion ]; then exit 1; fi')
+    stub("kreadconfig6",'if [ "$2" = kdeglobals ] && [ "$4" = Icons ]; then cat "$ICONS"; elif [ "$2" = kdeglobals ]; then cat "$STATE"; elif [ "$2" = plasmarc ]; then cat "$PANEL"; else exit 2; fi')
+    state,panel,icons=p/"state",p/"panel",p/"icons"
+    before=("LumenFusion","default","LumenFusionLight")
     for args,choice,cancel,uid,fail,expected,want in [
-        (["dark"],"","0","1000","none",0,("LumenFusionDark","breeze-dark")),
+        (["dark"],"","0","1000","none",0,("LumenFusionDark","breeze-dark","LumenFusion")),
         (["light"],"","0","1000","none",0,before),
         ([],"light","0","1000","none",0,before),
         ([],"dark","1","1000","none",0,before),
@@ -26,12 +27,13 @@ with tempfile.TemporaryDirectory() as td:
         (["dark"],"","0","1000","color",1,before),
         (["dark"],"","0","1000","panel",1,before),
         (["dark"],"","0","1000","readback",1,before),
+        (["dark"],"","0","1000","icons",1,before),
     ]:
-        state.write_text(before[0]+"\n");panel.write_text(before[1]+"\n")
-        env=dict(os.environ,PATH=td+":"+os.environ["PATH"],CHOICE=choice,CANCEL=cancel,FAKE_UID=uid,FAIL=fail,STATE=str(state),PANEL=str(panel))
+        state.write_text(before[0]+"\n");panel.write_text(before[1]+"\n");icons.write_text(before[2]+"\n")
+        env=dict(os.environ,PATH=td+":"+os.environ["PATH"],CHOICE=choice,CANCEL=cancel,FAKE_UID=uid,FAIL=fail,STATE=str(state),PANEL=str(panel),ICONS=str(icons))
         r=subprocess.run([str(app),*args],env=env,capture_output=True,text=True)
         assert r.returncode==expected,(args,r)
-        got=tuple(x.read_text().strip() for x in (state,panel))
+        got=tuple(x.read_text().strip() for x in (state,panel,icons))
         assert got==want,(args,got,want)
         if expected==1:
             assert "LUMEN_FUSION_MODE_ROLLBACK=named-settings-restored" in r.stderr
@@ -40,12 +42,12 @@ with tempfile.TemporaryDirectory() as td:
             assert "LUMEN_FUSION_MODE=" in r.stdout
     # Verify incomplete rollback never claims success.
     stub("plasma-apply-desktoptheme",'echo broken > "$PANEL"; exit 1')
-    state.write_text(before[0]+"\n");panel.write_text(before[1]+"\n")
-    env=dict(os.environ,PATH=td+":"+os.environ["PATH"],FAKE_UID="1000",FAIL="none",STATE=str(state),PANEL=str(panel))
+    state.write_text(before[0]+"\n");panel.write_text(before[1]+"\n");icons.write_text(before[2]+"\n")
+    env=dict(os.environ,PATH=td+":"+os.environ["PATH"],FAKE_UID="1000",FAIL="none",STATE=str(state),PANEL=str(panel),ICONS=str(icons))
     r=subprocess.run([str(app),"dark"],env=env,capture_output=True,text=True)
     assert r.returncode==1 and "LUMEN_FUSION_MODE_ROLLBACK=incomplete" in r.stderr
     assert "LUMEN_FUSION_MODE=" not in r.stdout
-print("FUSION2_MODE_MOCK=pass (10 scenarios)")
+print("FUSION2_MODE_MOCK=pass (11 scenarios)")
 # Fixture only: never modify running host or image protected stores.
 with tempfile.TemporaryDirectory() as td:
     p=pathlib.Path(td)

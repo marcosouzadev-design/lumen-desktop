@@ -51,6 +51,11 @@ def cfg(file,group,key):
 def consolidated():
     if pathlib.Path("/usr/share/icons/LumenFusion/index.theme").is_file():
         assert cfg("kdeglobals","Icons","Theme")=="LumenFusion"
+        if pathlib.Path("/usr/share/icons/LumenFusionLight/index.theme").is_file():
+            assert cfg("kwinrc","org.kde.kdecoration2","library")=="org.kde.kwin.aurorae.v2"
+            assert cfg("kwinrc","org.kde.kdecoration2","theme")=="__aurorae__svg__LumenFusion"
+            assert cfg("kwinrc","org.kde.kdecoration2","ButtonsOnRight")=="IAX"
+            print("FUSION2_PHYSICAL_FIX_DEFAULTS=pass",flush=True)
         assert pathlib.Path("/usr/share/aurorae/themes/LumenFusion/decoration.svg").is_file()
         assert "Prepend=lumen-center.desktop;lumen-fusion-mode.desktop;" in pathlib.Path("/etc/xdg/kicker-extra-favoritesrc").read_text().splitlines()
         settings=r"""
@@ -83,12 +88,16 @@ try:
     print(run("/usr/bin/lumen-fusion-mode","light"),flush=True)
     assert cfg("kdeglobals","General","ColorScheme")=="LumenFusion"
     assert cfg("plasmarc","Theme","name")=="default"
+    if pathlib.Path("/usr/share/icons/LumenFusionLight/index.theme").is_file():
+        assert cfg("kdeglobals","Icons","Theme")=="LumenFusionLight"
     time.sleep(2)
     layout()
 finally:
     print(run("/usr/bin/lumen-fusion-mode","dark"),flush=True)
 assert cfg("kdeglobals","General","ColorScheme")=="LumenFusionDark"
 assert cfg("plasmarc","Theme","name")=="breeze-dark"
+if pathlib.Path("/usr/share/icons/LumenFusionLight/index.theme").is_file():
+    assert cfg("kdeglobals","Icons","Theme")=="LumenFusion"
 time.sleep(2)
 layout()
 print("FUSION2_INSTALLED_THEME_SWITCH=pass",flush=True)

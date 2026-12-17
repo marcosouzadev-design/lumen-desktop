@@ -10,24 +10,31 @@ else
     exit 2
 fi
 case "$choice" in
-    dark) scheme=LumenFusionDark; plasma=breeze-dark;;
-    light) scheme=LumenFusion; plasma=default;;
+    dark) scheme=LumenFusionDark; plasma=breeze-dark; icons=LumenFusion;;
+    light) scheme=LumenFusion; plasma=default; icons=LumenFusionLight;;
     *) exit 2;;
 esac
 for tool in plasma-apply-colorscheme plasma-apply-desktoptheme kreadconfig6; do
     command -v "$tool" >/dev/null || exit 2
 done
-# Only change the two named appearance settings. Never reset panels, icons,
-# wallpaper or shortcuts, and never run automatically at login.
+# KDE's own icon KCM helper saves and notifies consumers of the change.
+# In the test fixture it is on PATH; Fedora installs it under libexec.
+icon_tool=$(command -v plasma-changeicons || true)
+if [[ -z "$icon_tool" ]]; then icon_tool=/usr/libexec/plasma-changeicons; fi
+[[ -x "$icon_tool" ]] || { echo "Ferramenta de ícones indisponível." >&2; exit 2; }
+# Explicit mode switch only; never reset wallpaper, layout, shortcuts or decoration.
 read_scheme() { kreadconfig6 --file kdeglobals --group General --key ColorScheme; }
 read_panel() { kreadconfig6 --file plasmarc --group Theme --key name; }
+read_icons() { kreadconfig6 --file kdeglobals --group Icons --key Theme; }
 old_scheme=$(read_scheme)
 old_panel=$(read_panel)
+old_icons=$(read_icons)
 # A failed change must not be reported as success. Restore previous named
 # schemes best-effort; this does not snapshot every custom palette override.
 if plasma-apply-colorscheme "$scheme" &&
    plasma-apply-desktoptheme "$plasma" &&
-   [[ "$(read_scheme)" == "$scheme" && "$(read_panel)" == "$plasma" ]]; then
+   "$icon_tool" "$icons" &&
+   [[ "$(read_scheme)" == "$scheme" && "$(read_panel)" == "$plasma" && "$(read_icons)" == "$icons" ]]; then
     echo "LUMEN_FUSION_MODE=$choice"
     exit 0
 fi
@@ -44,7 +51,12 @@ if [[ -n "$old_panel" ]]; then
 else
     restored=0
 fi
-if [[ "$restored" == 1 && "$(read_scheme)" == "$old_scheme" && "$(read_panel)" == "$old_panel" ]]; then
+if [[ -n "$old_icons" ]]; then
+    "$icon_tool" "$old_icons" || restored=0
+else
+    restored=0
+fi
+if [[ "$restored" == 1 && "$(read_scheme)" == "$old_scheme" && "$(read_panel)" == "$old_panel" && "$(read_icons)" == "$old_icons" ]]; then
     echo "LUMEN_FUSION_MODE_ROLLBACK=named-settings-restored" >&2
 else
     echo "LUMEN_FUSION_MODE_ROLLBACK=incomplete" >&2

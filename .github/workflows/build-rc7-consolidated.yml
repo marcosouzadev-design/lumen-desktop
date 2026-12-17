@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 consolidated engineering and parallel qualification
+name: Lumen Desktop - RC7 R2 physical fixes and parallel qualification
 
 on:
   workflow_dispatch:
@@ -99,6 +99,7 @@ jobs:
             "$pinned" -ec 'set -o pipefail; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-global-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-global-packages.txt; echo LUMEN_NATIVE_DEFAULT_PREFLIGHT=pass' 2>&1 | tee ../reports/signature-default-preflight.txt
           # Optional decoration capability inventory; preserve Breeze as default.
           sudo podman run --rm --network=none --entrypoint /bin/bash "$pinned" -ec 'find /usr/lib64/qt6/plugins /usr/share/aurorae -iname "*aurorae*" -print 2>/dev/null || true; rpm -qa | grep -Ei "aurorae|kdecoration" || true' | tee ../reports/decoration-capabilities.txt
+          sudo podman run --rm --network=none --entrypoint /bin/bash "$pinned" -ec 'test -x /usr/libexec/plasma-changeicons || command -v plasma-changeicons; test -s /usr/lib64/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.v2.so; test -s /usr/share/icons/breeze-dark/index.theme; echo FUSION2_PHYSICAL_FIX_PREFLIGHT=pass' | tee ../reports/physical-fix-preflight.txt
           bash ../qa/build-center-matched.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
           grep -Fx QA_CENTER_PRISTINE_RUNTIME=pass ../reports/center-build.txt
           sudo podman build --pull=never --build-arg "BASE=$pinned" -t localhost/lumen-desktop:0.1 -f Containerfile . 2>&1 | tee ../reports/payload-build.txt
@@ -246,6 +247,8 @@ jobs:
           lscpu | tee evidence/host-cpu.txt
       - name: Verify boot, security, MCE, apps and absence of bundled AV
         run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence --optional-av --native-live --fusion2 --fusion2-consolidated
+      - name: Require corrected first appearance readback
+        run: grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -334,6 +337,7 @@ jobs:
         run: |
           grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_CONSOLIDATED_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_DARK_DEFAULT=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLER_TIMEZONE_CHOICE=pass' evidence/*-report.txt

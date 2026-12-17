@@ -89,4 +89,4 @@ if __name__=="__main__":
     root=pathlib.Path(sys.argv[1]).resolve(strict=True)
     assert root!=pathlib.Path("/") and (root/"Containerfile").is_file() and (root/"Containerfile.live").is_file()
     generate(root/"overlay/usr/share/aurorae/themes/LumenFusion")
-    print("FUSION2_DECORATION_ASSETS=prepared; opt-in only")
+    print("FUSION2_DECORATION_ASSETS=prepared; default selected by source overlay")

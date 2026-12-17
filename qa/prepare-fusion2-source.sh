@@ -26,6 +26,11 @@ install -D -m 0644 "$here/kicker-extra-favoritesrc" "$overlay/etc/xdg/kicker-ext
 for asset in index.theme scalable/apps/preferences-system.svg scalable/apps/lumen-appearance.svg; do
     install -D -m 0644 "$here/icons/$asset" "$overlay/usr/share/icons/LumenFusion/$asset"
 done
+# Separate inherited icon themes so switching colors cannot leave dark glyphs on dark panels.
+for asset in scalable/apps/preferences-system.svg scalable/apps/lumen-appearance.svg; do
+    install -D -m 0644 "$here/icons/$asset" "$overlay/usr/share/icons/LumenFusionLight/$asset"
+done
+install -D -m 0644 "$here/icons/index-light.theme" "$overlay/usr/share/icons/LumenFusionLight/index.theme"
 python3 - "$overlay" "$dest" "$here" <<'PY'
 import pathlib,sys
 o,d,h=map(pathlib.Path,sys.argv[1:])
@@ -52,8 +57,19 @@ defaults=d/"contents/defaults"
 s=defaults.read_text()
 assert s.count("ColorScheme=LumenFusion\n")==1
 assert s.count("[kdeglobals][Icons]\nTheme=breeze\n")==1
+assert s.count("library=org.kde.breeze\ntheme=Breeze\n")==1
 defaults.write_text(s.replace("ColorScheme=LumenFusion\n","ColorScheme=LumenFusionDark\n").replace(
-    "[kdeglobals][Icons]\nTheme=breeze\n","[kdeglobals][Icons]\nTheme=LumenFusion\n"))
+    "[kdeglobals][Icons]\nTheme=breeze\n","[kdeglobals][Icons]\nTheme=LumenFusion\n").replace(
+    "library=org.kde.breeze\ntheme=Breeze\n","library=org.kde.kwin.aurorae.v2\ntheme=__aurorae__svg__LumenFusion\n"))
+# Native KConfig fallback also covers the first compositor start, before the
+# LookAndFeel defaults are imported. Not immutable; user can choose Breeze.
+kw=o/"etc/xdg/kwinrc"
+k=read(kw) if kw.exists() else configparser.ConfigParser(interpolation=None)
+k.optionxform=str
+group="org.kde.kdecoration2"
+if not k.has_section(group): k.add_section(group)
+k[group].update({"library":"org.kde.kwin.aurorae.v2","theme":"__aurorae__svg__LumenFusion","ButtonsOnLeft":"","ButtonsOnRight":"IAX"})
+with kw.open("w") as fp: k.write(fp,space_around_delimiters=False)
 wrapper=(h/"first-layout.js").read_text()
 assert wrapper.count("/* LUMEN_FUSION2_LAYOUT_BODY */")==1
 (d/"contents/layouts/org.kde.plasma.desktop-layout.js").write_text(wrapper.replace("/* LUMEN_FUSION2_LAYOUT_BODY */",(h/"layout.js").read_text()))
@@ -69,7 +85,7 @@ s=launcher.read_text()
 assert s.count("Aplicar Lumen Signature?")==1
 launcher.write_text(s.replace("Aplicar Lumen Signature?","Aplicar Lumen Fusion 2?"))
 PY
-# Optional decoration until the exact base plugin and live window controls pass.
+# Physical operator approved the selectable decoration; use it by default.
 python3 "$(dirname "$(realpath "$0")")/prepare-fusion2-decoration.py" "$root"
 node --check "$overlay/usr/share/lumen/layout.js"
 node --check "$dest/contents/layouts/org.kde.plasma.desktop-layout.js"

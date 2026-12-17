@@ -36,7 +36,10 @@ assert g["Icons"]["Theme"]=="LumenFusion"
 assert "[kdeglobals][Icons]\nTheme=LumenFusion\n" in d.read_text()
 icons=o/"usr/share/icons/LumenFusion"
 idx=cfg("usr/share/icons/LumenFusion/index.theme")
-assert idx["Icon Theme"]["Inherits"]=="breeze,hicolor"
+assert idx["Icon Theme"]["Inherits"]=="breeze-dark,hicolor"
+assert cfg("usr/share/icons/LumenFusionLight/index.theme")["Icon Theme"]["Inherits"]=="breeze,hicolor"
+for name in ("preferences-system.svg","lumen-appearance.svg"):
+    assert (icons/"scalable/apps"/name).read_bytes()==(o/"usr/share/icons/LumenFusionLight/scalable/apps"/name).read_bytes()
 assert idx["Icon Theme"]["Directories"]=="scalable/apps"
 assert idx["scalable/apps"]["Type"]=="Scalable"
 assert idx["scalable/apps"]["Context"]=="Applications"
@@ -65,9 +68,11 @@ buttons=("minimize","maximize","restore","close","menu","appmenu","alldesktops",
 for name in buttons:
     assert svg_ids(name+".svg")=={state+"-center" for state in ("active","hover","pressed","inactive","hover-inactive","pressed-inactive","deactivated","deactivated-inactive")}
 assert "fill=\"#b42336\"" in (decor/"close.svg").read_text()
-# Keep previously approved Breeze default until exact native runtime is qualified.
-assert "library=org.kde.breeze\n" in d.read_text()
-assert "theme=Breeze\n" in d.read_text()
+assert "library=org.kde.kwin.aurorae.v2\n" in d.read_text()
+assert "theme=__aurorae__svg__LumenFusion\n" in d.read_text()
+kw=cfg("etc/xdg/kwinrc")["org.kde.kdecoration2"]
+assert kw["library"]=="org.kde.kwin.aurorae.v2" and kw["theme"]=="__aurorae__svg__LumenFusion"
+assert kw["ButtonsOnRight"]=="IAX" and kw["ButtonsOnLeft"]==""
 assert "ButtonsOnRight=IAX" in d.read_text()
-print("FUSION2_DECORATION_SOURCE=pass; optional assets; runtime pending")
+print("FUSION2_DECORATION_SOURCE=pass; default selection; runtime pending")
 print("FUSION2_SOURCE_CONFIG=pass; runtime pending")
