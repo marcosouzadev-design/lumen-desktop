@@ -48,3 +48,10 @@ A instalação gráfica integral será verificada em VM descartável, usando o p
 - KWin: `__aurorae__svg__LumenFusion`, `org.kde.kwin.aurorae.v2`. UEFI, Secure Boot, SELinux, firewall, Wayland, Intel i915 acelerado, GTX 1050 nouveau detectado e Wi-Fi conectado.
 - Boot Live 56,359 s; userspace 17,982 s; mediana RAM 3.325.484 KiB (~3,17 GiB); swap 0 B. Não é benchmark instalado. HDMI, offload, áudio funcional e suspensão não foram comprovados por este relatório; resultados anteriores continuam restritos aos artefatos testados.
 - Próxima compilação consolidada: validar Firefox em perfil novo sem intervenção (barra de título visível, controles Lumen), desmarcar a opção, fechar/abrir Firefox, confirmar que respeita a escolha e restaurar o padrão. Não exigir configurações travadas ou sobrescrever perfil preexistente. Não regravar ISO somente por esse ajuste.
+
+### Regressão posterior — dois monitores durante o boot
+
+- eDP-1 1920x1080@60,05 Hz primário e HDMI-A-1 1920x1080@74,97 Hz secundário: ambos conectados/ativos, modo estendido. Plasma: 2 telas, 1 painel, Aurora apenas na tela 0; tela 1 com configuração Image vazia e wallpaper KDE.
+- Tema efetivo retornou a Breeze Dark (LookAndFeelPackage=org.kde.breezedark.desktop, ColorScheme=BreezeDark, Icons=breeze-dark, decoração Breeze/org.kde.breeze, estilo Plasma default). Operador não relatou alteração manual nessa etapa. Causa ainda não confirmada; investigar alternância automática do tema nativo. A aceitação anterior de 7 itens foi funcional e parcial para Firefox; não fecha o gate de múltiplos monitores ou persistência da identidade.
+- Memória adicional coletada com processos Firefox ativos; 0 unidades systemd em falha. Não equivale a RAM ociosa instalada.
+- Correção de fonte Firefox passou em 50178020277; não disparar compilação separada antes de reunir correções da regressão de tema e múltiplos monitores.
