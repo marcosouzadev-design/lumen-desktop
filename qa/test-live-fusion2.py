@@ -78,7 +78,26 @@ def layout():
     return native_result(value)
 def cfg(file,group,key):
     return run("kreadconfig6","--file",file,"--group",group,"--key",key)
+def consolidated():
+    if pathlib.Path("/usr/share/icons/LumenFusion/index.theme").is_file():
+        assert cfg("kdeglobals","Icons","Theme")=="LumenFusion"
+        assert pathlib.Path("/usr/share/aurorae/themes/LumenFusion/decoration.svg").is_file()
+        assert "Prepend=lumen-center.desktop;lumen-fusion-mode.desktop;" in pathlib.Path("/etc/xdg/kicker-extra-favoritesrc").read_text().splitlines()
+        settings=r"""
+(function(){
+ const p=panels()[0], w=p.widgetById(p.widgetIds[1]);
+ if(w.type!=="org.kde.plasma.kickoff")throw Error("missing Super");
+ w.currentConfigGroup=["General"];
+ const wanted={appNameFormat:"0",favoritesDisplay:"0",applicationsDisplay:"1",alphaSort:"true",primaryActions:"3",showActionButtonCaptions:"true"};
+ for(const [k,v] of Object.entries(wanted))
+   if(String(w.readConfig(k,"unavailable"))!==v)throw Error("Super config "+k);
+ print("FUSION2_SUPER_READBACK=pass");
+})();
+"""
+        assert run(qdbus,"org.kde.plasmashell","/PlasmaShell","org.kde.PlasmaShell.evaluateScript",settings)=="FUSION2_SUPER_READBACK=pass"
+        print("FUSION2_CONSOLIDATED_RUNTIME=pass",flush=True)
 for marker in layout(): print(marker,flush=True)
+consolidated()
 assert run("timedatectl","show","-p","Timezone","--value")=="America/Sao_Paulo"
 assert run("date","+%z")=="-0300"
 print("FUSION2_LIVE_TIMEZONE=pass",flush=True)
