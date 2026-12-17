@@ -1,4 +1,4 @@
-# Lumen Desktop RC7 — homologação gráfica manual (VM isolada)
+# Lumen Desktop RC7 R2 — homologação gráfica manual (VM isolada)
 
 ## Candidata de engenharia e segurança
 
@@ -37,4 +37,4 @@ Repetir em outra VM/disco virtual vazio independente, ativando criptografia, usa
 
 ## Evidências e limites
 
-Registrar por etapa: aprovado, falhou ou não testado; hash, plataforma da VM, idioma/layout, telas de destino e revisão, conclusão, boot sem ISO, primeiro login e persistência. Remover senhas, UUIDs e dados pessoais das evidências. Teste automatizado Kickstart/LUKS2 e abertura do instalador já passaram; não equivalem à instalação gráfica. R3 automática avançou até Destinação sem disco selecionado e parou sem particionar. Esta guia é procedimento pendente, não resultado. Hardware físico, HDMI, RAM instalada e release trust têm gates separados. Não instalar nos discos internos para homologação física Live.
+Registrar por etapa: aprovado, falhou ou não testado; hash, plataforma da VM, idioma/layout, telas de destino e revisão, conclusão, boot sem ISO, primeiro login e persistência. Remover senhas, UUIDs e dados pessoais das evidências. Teste automatizado Kickstart/LUKS2 e abertura do instalador já passaram; não equivalem à instalação gráfica. R3 automática avançou até Destinação sem disco selecionado e parou sem particionar. Este guia é procedimento pendente, não resultado. Hardware físico, HDMI, RAM instalada e release trust têm gates separados. Não instalar nos discos internos para homologação física Live.
