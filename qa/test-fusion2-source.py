@@ -75,4 +75,11 @@ assert kw["library"]=="org.kde.kwin.aurorae.v2" and kw["theme"]=="__aurorae__svg
 assert kw["ButtonsOnRight"]=="IAX" and kw["ButtonsOnLeft"]==""
 assert "ButtonsOnRight=IAX" in d.read_text()
 print("FUSION2_DECORATION_SOURCE=pass; default selection; runtime pending")
+# Default branch only: do not re-write a user's Firefox profile at launch.
+ff=o/"usr/lib64/firefox/browser/defaults/preferences/zz-lumen-fusion.js"
+assert ff.is_file() and not ff.is_symlink()
+assert ff.stat().st_mode & 0o777 == 0o644
+assert [line.strip() for line in ff.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("//")] == ['pref("browser.tabs.inTitlebar", 0);']
+print("FUSION2_FIREFOX_TITLEBAR_SOURCE=pass; fresh profile and override persistence runtime pending")
 print("FUSION2_SOURCE_CONFIG=pass; runtime pending")

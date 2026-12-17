@@ -41,3 +41,10 @@ Salvar relatório antes de desligar (Live não persistente). Não registrar senh
 ## Instalação manual e próximos gates
 
 A instalação gráfica integral será verificada em VM descartável, usando o procedimento [RC7-INTERACTIVE-QA-PTBR.md](RC7-INTERACTIVE-QA-PTBR.md), já atualizado para a mesma ISO e SHA256 R2. Não use discos físicos do host. Testar também persistência do tema após reboot e instalação criptografada em VM separada. Manter gates de segurança, compatibilidade Windows, atualização assinada e rollback, e medir desempenho instalado em ambiente autorizado. Não declarar Release 1.0 até fechamento e aprovação.
+
+## Evidência física recebida em 17/12/2026
+
+- Dark automático, contraste da bandeja e do Dolphin, alternância Claro/Escuro, ícones Lumen e Super: aprovados. Dolphin já mostra controles Lumen à direita. Firefox 161.0 passou a mostrar os mesmos controles após habilitar manualmente Barra de título; preferência observada `browser.tabs.inTitlebar=0`. Seleção automática no Firefox pendente em nova compilação; manter opção editável.
+- KWin: `__aurorae__svg__LumenFusion`, `org.kde.kwin.aurorae.v2`. UEFI, Secure Boot, SELinux, firewall, Wayland, Intel i915 acelerado, GTX 1050 nouveau detectado e Wi-Fi conectado.
+- Boot Live 56,359 s; userspace 17,982 s; mediana RAM 3.325.484 KiB (~3,17 GiB); swap 0 B. Não é benchmark instalado. HDMI, offload, áudio funcional e suspensão não foram comprovados por este relatório; resultados anteriores continuam restritos aos artefatos testados.
+- Próxima compilação consolidada: validar Firefox em perfil novo sem intervenção (barra de título visível, controles Lumen), desmarcar a opção, fechar/abrir Firefox, confirmar que respeita a escolha e restaurar o padrão. Não exigir configurações travadas ou sobrescrever perfil preexistente. Não regravar ISO somente por esse ajuste.
