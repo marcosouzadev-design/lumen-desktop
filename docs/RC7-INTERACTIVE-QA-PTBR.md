@@ -2,10 +2,10 @@
 
 ## Candidata de engenharia e segurança
 
-- ISO congelada: [artefato 16685732557](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/49132309197/artifacts/16685732557).
-- Arquivo: Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso
-- SHA256: 6478fa630c67e17a54ad9d90b83f6f4c0963432ad16dd4efa25212723844096a
-- No PowerShell, executar Get-FileHash -Algorithm SHA256 -LiteralPath ".\Lumen-RC7-INTEGRATION-ENGINEERING-x86_64.iso" no diretório da ISO extraída e comparar o hash.
+- ISO congelada: [artefato R2 17157251212](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50134113905/artifacts/17157251212).
+- Arquivo: Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso
+- SHA256: 5ce4d96f36426881e5479ecea93fc197e1adddb31b122756410b25a52fc6c7fa
+- No PowerShell, executar Get-FileHash -Algorithm SHA256 -LiteralPath ".\Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso" no diretório da ISO extraída e comparar o hash.
 - VM nova: UEFI, Secure Boot com confiança UEFI CA Linux compatível, 4 vCPU, 6 GiB RAM, um disco virtual vazio de pelo menos 40 GiB e a ISO em unidade óptica virtual. Sem rede inicialmente, sem discos físicos, sem passthrough, sem pastas compartilhadas. Esses recursos são de QA, não requisitos mínimos do produto. Registrar limitações do hipervisor.
 - NUNCA instalar nos SSDs internos do notebook, em pendrive com dados ou em disco virtual existente. Se houver outro destino além do disco descartável recém-criado, cancelar.
 
