@@ -1,0 +1,9 @@
+[Unit]
+Description=Lumen Fusion 2 supplementary panels for new logical screens
+PartOf=graphical-session.target
+After=plasma-plasmashell.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lumen/ensure-fusion-displays
+TimeoutStartSec=45

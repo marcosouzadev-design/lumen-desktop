@@ -48,21 +48,32 @@ qdbus=shutil.which("qdbus6") or shutil.which("qdbus-qt6") or "/usr/lib64/qt6/bin
 source=r"""
 (function(){
  const ps=panels();
- if(screenCount<1||ps.length!==1)throw Error("expected exactly one panel");
- const p=ps[0];
- if(p.location!=="bottom"||p.screen!==0||p.lengthMode!=="fill"||p.height!==48)throw Error("panel geometry");
- const ws=p.widgetIds.map(id=>p.widgetById(id));
- const want=["panelspacer","kickoff","icontasks","panelspacer","systemtray","digitalclock"].map(n=>"org.kde.plasma."+n);
- if(ws.map(w=>w.type).join(",")!==want.join(","))throw Error("widget order");
- ws[1].currentConfigGroup=["General"];
- if(String(ws[1].readConfig("icon",""))!=="lumen-desktop")throw Error("Super icon config");
- ws[2].currentConfigGroup=["General"];
- if(!String(ws[2].readConfig("launchers","")).includes("lumen-center.desktop"))throw Error("Center pin");
+ // Exact frozen R2 remains testable. R3 requires one panel per logical screen.
+ const modern=fileExists("/usr/share/lumen/fusion2/ensure-displays.js");
+ const expected=modern ? screenCount : 1;
+ if(screenCount<1||ps.length!==expected)throw Error("unexpected panel count "+ps.length+"/"+expected);
+ for(let i=0;i<expected;i++){
+   const matches=ps.filter(p=>p.screen===i);
+   if(matches.length!==1)throw Error("missing or duplicate panel "+i);
+   const p=matches[0];
+   if(p.location!=="bottom"||p.lengthMode!=="fill"||p.height!==48)throw Error("panel geometry "+i);
+   const ws=p.widgetIds.map(id=>p.widgetById(id));
+   const want=["panelspacer","kickoff","icontasks","panelspacer"];
+   if(i===0)want.push("systemtray");
+   want.push("digitalclock");
+   if(ws.map(w=>w.type).join(",")!==want.map(n=>"org.kde.plasma."+n).join(","))throw Error("widget order "+i);
+   ws[1].currentConfigGroup=["General"];
+   if(String(ws[1].readConfig("icon",""))!=="lumen-desktop")throw Error("Super icon config");
+   ws[2].currentConfigGroup=["General"];
+   if(!String(ws[2].readConfig("launchers","")).includes("lumen-center.desktop"))throw Error("Center pin");
+ }
  for(let i=0;i<screenCount;i++){
    const d=desktopForScreen(i);
    if(!d||d.wallpaperPlugin!=="org.kde.image")throw Error("desktop missing");
    d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
-   if(String(d.readConfig("Image",""))!=="file:///usr/share/lumen/branding/aurora-dark.svg")throw Error("wallpaper");
+   const image=String(d.readConfig("Image",""));
+   if(image!=="file:///usr/share/lumen/branding/aurora-dark.svg" &&
+      !(modern && (image==="file:///usr/share/wallpapers/LumenAuroraDark/" || image==="file:///usr/share/wallpapers/LumenAuroraDark" || image==="file:///usr/share/wallpapers/LumenAuroraDark/contents/images/1920x1080.svg")))throw Error("wallpaper "+i+" "+image);
  }
  print("QA_LIVE_NATIVE_RESULT="+screenCount+":pass");
 })();
@@ -90,7 +101,7 @@ def consolidated():
         assert "Prepend=lumen-center.desktop;lumen-fusion-mode.desktop;" in pathlib.Path("/etc/xdg/kicker-extra-favoritesrc").read_text().splitlines()
         settings=r"""
 (function(){
- const p=panels()[0], w=p.widgetById(p.widgetIds[1]);
+ const p=panels().find(p=>p.screen===0), w=p.widgetById(p.widgetIds[1]);
  if(w.type!=="org.kde.plasma.kickoff")throw Error("missing Super");
  w.currentConfigGroup=["General"];
  const wanted={appNameFormat:"0",favoritesDisplay:"0",applicationsDisplay:"1",alphaSort:"true",primaryActions:"3",showActionButtonCaptions:"true"};
@@ -122,6 +133,34 @@ assert cfg("kcm-about-distrorc","General","Version")=="RC7"
 assert "Icon=lumen-center" in pathlib.Path("/usr/share/applications/lumen-center.desktop").read_text().splitlines()
 print("FUSION2_ABOUT_METADATA=pass",flush=True)
 # Explicit theme switch in disposable Live guest only. Check both states, restore dark.
+# R3 uses actual native global-theme packages, not just the color-only helper.
+# Frozen R2 has no display reconciler, so its historical evidence is unaffected.
+if pathlib.Path("/usr/share/lumen/fusion2/ensure-displays.js").is_file():
+    dark=cfg("kdeglobals","KDE","DefaultDarkLookAndFeel")
+    light=cfg("kdeglobals","KDE","DefaultLightLookAndFeel")
+    assert dark=="org.lumen.signature.desktop" and light=="org.lumen.fusion2.light.desktop"
+    assert cfg("kdeglobals","KDE","AutomaticDarkLightLookAndFeel")=="false"
+    def panel_ids():
+        return run(qdbus,"org.kde.plasmashell","/PlasmaShell","org.kde.PlasmaShell.evaluateScript",
+                   'print(panels().map(p=>p.id).sort().join(","));')
+    before=panel_ids()
+    assert before
+    def assert_native(pkg,scheme,icons,style):
+        print(run("plasma-apply-lookandfeel","--apply",pkg),flush=True)
+        time.sleep(3)
+        assert cfg("kdeglobals","KDE","LookAndFeelPackage")==pkg
+        assert cfg("kdeglobals","General","ColorScheme")==scheme
+        assert cfg("kdeglobals","Icons","Theme")==icons
+        assert cfg("plasmarc","Theme","name")==style
+        assert cfg("kwinrc","org.kde.kdecoration2","theme")=="__aurorae__svg__LumenFusion"
+        assert cfg("kwinrc","org.kde.kdecoration2","library")=="org.kde.kwin.aurorae.v2"
+        assert panel_ids()==before,"native theme switch replaced panels"
+        layout()
+    try:
+        assert_native(light,"LumenFusion","LumenFusionLight","default")
+    finally:
+        assert_native(dark,"LumenFusionDark","LumenFusion","breeze-dark")
+    print("FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass",flush=True)
 try:
     print(run("/usr/bin/lumen-fusion-mode","light"),flush=True)
     assert cfg("kdeglobals","General","ColorScheme")=="LumenFusion"

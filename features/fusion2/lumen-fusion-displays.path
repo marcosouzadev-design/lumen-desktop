@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch KWin display topology configuration for Lumen Fusion 2
+PartOf=graphical-session.target
+
+[Path]
+PathChanged=%h/.config/kwinoutputconfig.json
+Unit=lumen-fusion-displays.service
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Source-only checks: never claim runtime/keyboard/appearance approval."""
-import configparser,pathlib,sys,xml.etree.ElementTree as ET
+import configparser,json,pathlib,sys,xml.etree.ElementTree as ET
 o=pathlib.Path(sys.argv[1]).resolve(strict=True)/"overlay"
 def cfg(p):
     c=configparser.ConfigParser(interpolation=None); c.optionxform=str
@@ -9,12 +9,39 @@ def cfg(p):
 g=cfg("etc/xdg/kdeglobals")
 assert g["General"]["ColorScheme"]=="LumenFusionDark"
 assert g["KDE"]["LookAndFeelPackage"]=="org.lumen.signature.desktop"
+assert g["KDE"]["DefaultDarkLookAndFeel"]=="org.lumen.signature.desktop"
+assert g["KDE"]["DefaultLightLookAndFeel"]=="org.lumen.fusion2.light.desktop"
+assert g["KDE"]["AutomaticDarkLightLookAndFeel"]=="false"
 assert g["Colors:View"]["BackgroundNormal"]=="16,33,40"
 assert (o/"usr/share/color-schemes/LumenFusion.colors").is_file()
 assert (o/"usr/share/color-schemes/LumenFusionDark.colors").is_file()
 d=o/"usr/share/plasma/look-and-feel/org.lumen.signature.desktop/contents/defaults"
 assert "ColorScheme=LumenFusionDark\n" in d.read_text()
 assert "ButtonsOnRight=IAX" in d.read_text()
+light=d.parent.parent.parent/"org.lumen.fusion2.light.desktop"
+assert json.loads((light/"metadata.json").read_text())["KPlugin"]["Id"]==light.name
+ld=(light/"contents/defaults").read_text()
+assert "ColorScheme=LumenFusion\n" in ld
+assert "[kdeglobals][Icons]\nTheme=LumenFusionLight\n" in ld
+assert "[plasmarc][Theme]\nname=default\n" in ld
+for contents in (d.read_text(),ld):
+    assert "[Wallpaper]\nImage=LumenAuroraDark\n" in contents
+    assert "library=org.kde.kwin.aurorae.v2\n" in contents
+    assert "theme=__aurorae__svg__LumenFusion\n" in contents
+    assert "ButtonsOnRight=IAX\n" in contents
+wall=o/"usr/share/wallpapers/LumenAuroraDark"
+assert json.loads((wall/"metadata.json").read_text())["KPlugin"]["Id"]==wall.name
+assert (wall/"contents/images/1920x1080.svg").read_bytes()==(o/"usr/share/lumen/branding/aurora-dark.svg").read_bytes()
+assert (o/"usr/share/lumen/fusion2/ensure-displays.js").is_file()
+units=o/"usr/lib/systemd/user"
+for ext in ("path","timer"):
+    link=units/"graphical-session.target.wants"/("lumen-fusion-displays."+ext)
+    assert link.is_symlink() and link.resolve()==units/("lumen-fusion-displays."+ext)
+assert "PathChanged=%h/.config/kwinoutputconfig.json" in (units/"lumen-fusion-displays.path").read_text()
+assert "OnActiveSec=8s" in (units/"lumen-fusion-displays.timer").read_text()
+assert "OnUnitActiveSec" not in (units/"lumen-fusion-displays.timer").read_text()
+assert (o/"usr/libexec/lumen/ensure-fusion-displays").stat().st_mode & 0o111
+print("FUSION2_NATIVE_THEME_PAIR_AND_DISPLAY_EVENT_SOURCE=pass; runtime pending")
 a=cfg("etc/xdg/kcm-about-distrorc")["General"]
 assert a["Name"]=="Lumen Desktop" and a["Version"]=="RC7" and a["Variant"]=="Fusion 2"
 ET.parse(o/a["LogoPath"].lstrip("/"))

@@ -43,12 +43,12 @@ unset QT_QPA_PLATFORM WAYLAND_DISPLAY DISPLAY
 stage=kwin_help
 command -v kwin_wayland
 kwin_wayland --help > "$logdir/kwin-help.log" 2>&1
-for option in virtual width height socket; do
+for option in virtual width height socket output-count; do
     grep -q -- "--$option" "$logdir/kwin-help.log"
 done
 echo FUSION2_QA_KWIN_OPTIONS=pass
 stage=kwin_start
-kwin_wayland --virtual --width 1280 --height 800 --socket wayland-fusionqa >"$logdir/kwin.log" 2>&1 &
+kwin_wayland --virtual --output-count 2 --width 1280 --height 800 --socket wayland-fusionqa >"$logdir/kwin.log" 2>&1 &
 kwin=$!
 for i in {1..40}; do
     kill -0 "$kwin"
@@ -70,10 +70,43 @@ for i in {1..25}; do
     if python3 /qa/test-fusion2-shell.py >"$logdir/layout.log" 2>&1; then break; fi
     sleep 2
 done
-grep -Eq '^FUSION2_NATIVE_LAYOUT=[1-9][0-9]*:pass' "$logdir/layout.log"
+grep -Eq '^FUSION2_NATIVE_LAYOUT=2:pass' "$logdir/layout.log"
 cat "$logdir/layout.log"
 stage=dark_default
 test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = LumenFusionDark
+stage=native_theme_pair
+dark=$(kreadconfig6 --file kdeglobals --group KDE --key DefaultDarkLookAndFeel)
+light=$(kreadconfig6 --file kdeglobals --group KDE --key DefaultLightLookAndFeel)
+test "$dark" = org.lumen.signature.desktop
+test "$light" = org.lumen.fusion2.light.desktop
+test "$(kreadconfig6 --file kdeglobals --group KDE --key AutomaticDarkLightLookAndFeel)" = false
+plasma-apply-lookandfeel --list | grep -Fx "$dark"
+plasma-apply-lookandfeel --list | grep -Fx "$light"
+# Same native global-theme packages as the tray toggle; no layout reset.
+qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || echo /usr/lib64/qt6/bin/qdbus)
+panel_ids() { "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'print(panels().map(p=>p.id).sort().join(","));'; }
+before=$(panel_ids)
+test -n "$before"
+for mode in light dark; do
+    if [[ "$mode" == light ]]; then pkg=$light; scheme=LumenFusion; icons=LumenFusionLight; style=default
+    else pkg=$dark; scheme=LumenFusionDark; icons=LumenFusion; style=breeze-dark; fi
+    plasma-apply-lookandfeel --apply "$pkg"
+    sleep 3
+    test "$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage)" = "$pkg"
+    test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = "$scheme"
+    test "$(kreadconfig6 --file kdeglobals --group Icons --key Theme)" = "$icons"
+    test "$(kreadconfig6 --file plasmarc --group Theme --key name)" = "$style"
+    test "$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__LumenFusion
+    test "$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae.v2
+    test "$(panel_ids)" = "$before"
+    python3 /qa/test-fusion2-shell.py
+done
+echo FUSION2_NATIVE_THEME_PAIR=pass
+stage=event_reconciliation
+/usr/libexec/lumen/ensure-fusion-displays
+test "$(panel_ids)" = "$before"
+python3 /qa/test-fusion2-shell.py
+echo FUSION2_NATIVE_DISPLAY_RECONCILIATION=pass
 stage=light_switch
 /usr/bin/lumen-fusion-mode light
 test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = LumenFusion

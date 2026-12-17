@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 Fusion 2 virtual shell integration
+name: Lumen Desktop - RC7 R3 dual-output and native theme preflight
 on:
   workflow_dispatch:
   push:
@@ -31,7 +31,7 @@ jobs:
           bash qa/prepare-fusion2-source.sh lumen-build
           python3 qa/test-fusion2-source.py lumen-build
           node qa/test-fusion2-layout.js lumen-build
-      - name: Exercise fresh Plasma on isolated Wayland virtual output
+      - name: Exercise fresh Plasma on two isolated Wayland virtual outputs
         run: |
           set -euo pipefail
           base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
@@ -61,10 +61,10 @@ jobs:
             -v "$PWD/lumen-build/overlay:/candidate:ro" -v "$PWD/qa:/qa:ro" localhost/lumen-fusion2-shell-qa:local -ec '
               set -x
               # Copy only appearance assets into the disposable container.
-              for p in etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode; do
+              for p in etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode usr/libexec/lumen/ensure-fusion-displays; do
                 install -D -m "$(stat -c %a "/candidate/$p")" "/candidate/$p" "/$p"
               done
-              for p in usr/share/plasma/look-and-feel/org.lumen.signature.desktop usr/share/lumen/branding; do
+              for p in usr/share/plasma/look-and-feel/org.lumen.signature.desktop usr/share/plasma/look-and-feel/org.lumen.fusion2.light.desktop usr/share/lumen/branding usr/share/lumen/fusion2 usr/share/wallpapers/LumenAuroraDark usr/share/icons/LumenFusion usr/share/icons/LumenFusionLight usr/share/aurorae/themes/LumenFusion; do
                 mkdir -p "/$p"
                 cp -a "/candidate/$p/." "/$p/"
               done

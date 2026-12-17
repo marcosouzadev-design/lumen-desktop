@@ -1,48 +1,15 @@
-// Fusion 2 candidate: native Plasma panel; existing panels replaced only after creation.
+// Explicit layout application / fresh profile: one native panel per logical screen.
+// Replace old panels only after every new panel has been created successfully.
 (function () {
-    const prefix = "org.kde.plasma.";
-    const required = ["panelspacer","kickoff","icontasks","systemtray","digitalclock"];
-    if (!Number.isInteger(screenCount) || screenCount < 1 ||
-        required.some(n => !knownWidgetTypes.includes(prefix+n)))
-        throw Error("Fusion 2: required display/widgets unavailable");
+    /* LUMEN_FUSION2_PANEL_FACTORY */
+    if (!Number.isInteger(screenCount) || screenCount < 1)
+        throw Error("Fusion 2: no logical screen");
     const old = panels().slice();
-    let panel;
-    function add(name) {
-        const w = panel.addWidget(prefix+name);
-        if (!w || w.type !== prefix+name) throw Error("Missing "+name);
-        w.currentConfigGroup=["General"];
-        return w;
-    }
+    const made = [];
     try {
-        panel = new Panel;
-        panel.screen=0;
-        panel.location="bottom";
-        panel.height=48;
-        panel.lengthMode="fill";
-        panel.alignment="center";
-        panel.floating=false;
-        add("panelspacer").writeConfig("expanding",true);
-        // Native Kickoff: no additional resident process or private QML fork.
-        // Values from the upstream Kickoff General KConfig schema.
-        const superMenu=add("kickoff");
-        for (const [key,value] of Object.entries({
-            icon:"lumen-desktop", menuLabel:"",
-            appNameFormat:0, favoritesDisplay:0, applicationsDisplay:1,
-            alphaSort:true, primaryActions:3, showActionButtonCaptions:true,
-            compactMode:false, switchCategoryOnHover:false, pin:false
-        })) superMenu.writeConfig(key,value);
-        // Favorites themselves use KDE's distro-default mechanism; do not
-        // directly rewrite the user's KActivities database.
-        const tasks=add("icontasks");
-        const apps=["preferred://browser","preferred://filemanager"];
-        for (const name of ["lumen-center.desktop","systemsettings.desktop"])
-            if (applicationExists(name)) apps.push("applications:"+name);
-        tasks.writeConfig("launchers",apps);
-        add("panelspacer").writeConfig("expanding",true);
-        add("systemtray");
-        add("digitalclock");
+        for (let i=0;i<screenCount;i++) made.push(makeFusionPanel(i));
     } catch (error) {
-        if (panel) { try { panel.remove(); } catch (_) {} }
+        for (const p of made) { try { p.remove(); } catch (_) {} }
         throw error;
     }
     for (const p of old) p.remove();

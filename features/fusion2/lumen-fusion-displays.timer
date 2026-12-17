@@ -1,0 +1,11 @@
+[Unit]
+Description=One-time Lumen Fusion 2 display reconciliation after session startup
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=8s
+AccuracySec=1s
+Unit=lumen-fusion-displays.service
+
+[Install]
+WantedBy=graphical-session.target
