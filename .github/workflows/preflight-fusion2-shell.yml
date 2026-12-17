@@ -70,6 +70,29 @@ jobs:
               done
               test -x /usr/bin/dbus-run-session
               rpm -qf /usr/bin/dbus-run-session
+              # KWin can carry cap_sys_nice in Fedora RPMs. A restricted container
+              # may reject execve when those file capabilities exceed its bounding set.
+              # For this virtual-only QA session, install an identical executable in
+              # the disposable container layer without privilege-bearing metadata.
+              # Do not grant extra capabilities, use --privileged, or modify the ISO.
+              kwin_exe=$(readlink -f "$(command -v kwin_wayland)")
+              test -f "$kwin_exe"
+              test -x "$kwin_exe"
+              rpm -qf "$kwin_exe"
+              ls -l "$kwin_exe"
+              if command -v getcap >/dev/null; then
+                echo FUSION2_QA_KWIN_CAPABILITIES_BEFORE
+                getcap "$kwin_exe"
+              fi
+              install -m 0755 "$kwin_exe" "$kwin_exe.qa-unprivileged"
+              cmp -s "$kwin_exe" "$kwin_exe.qa-unprivileged"
+              mv -f "$kwin_exe.qa-unprivileged" "$kwin_exe"
+              if command -v getcap >/dev/null; then
+                test -z "$(getcap "$kwin_exe")"
+              fi
+              test ! -u "$kwin_exe"
+              test ! -g "$kwin_exe"
+              echo FUSION2_QA_KWIN_UNPRIVILEGED=pass
               # Avoid the irrelevant mailbox warning on this disposable account.
               mkdir -p /var/spool/mail
               echo FUSION2_QA_ACCOUNT_CREATE
