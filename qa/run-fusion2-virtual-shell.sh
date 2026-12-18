@@ -39,6 +39,14 @@ XDG_RUNTIME_DIR=$(mktemp -d "$HOME/fusionqa-runtime.XXXXXX")
 chmod 0700 "$XDG_RUNTIME_DIR"
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true
 export LIBGL_ALWAYS_SOFTWARE=1
+# startplasma prepends this writable defaults directory (KLookAndFeelManager
+# writes its theme selections there). A raw kwin/plasmashell session must do
+# the same, otherwise kreadconfig6 sees /etc/xdg defaults after applying a theme.
+export XDG_CONFIG_HOME="$HOME/.config"
+mkdir -p "$XDG_CONFIG_HOME/kdedefaults"
+export XDG_CONFIG_DIRS="$XDG_CONFIG_HOME/kdedefaults:${XDG_CONFIG_DIRS:-/etc/xdg}"
+dbus-update-activation-environment XDG_CONFIG_HOME XDG_CONFIG_DIRS XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION
+echo "FUSION2_QA_CONFIG_DIRS=$XDG_CONFIG_DIRS"
 unset QT_QPA_PLATFORM WAYLAND_DISPLAY DISPLAY
 stage=kwin_help
 command -v kwin_wayland
@@ -59,7 +67,7 @@ test -S "$XDG_RUNTIME_DIR/wayland-fusionqa"
 echo FUSION2_QA_WAYLAND_SOCKET=pass
 # Client environment only after the compositor owns its socket.
 export QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY=wayland-fusionqa
-dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION
+dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION XDG_CONFIG_HOME XDG_CONFIG_DIRS
 stage=plasma_start
 plasmashell >"$logdir/plasma.log" 2>&1 &
 shell=$!
@@ -92,13 +100,25 @@ for mode in light dark; do
     else pkg=$dark; scheme=LumenFusionDark; icons=LumenFusion; style=breeze-dark; fi
     plasma-apply-lookandfeel --apply "$pkg"
     sleep 3
-    test "$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage)" = "$pkg"
-    test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = "$scheme"
-    test "$(kreadconfig6 --file kdeglobals --group Icons --key Theme)" = "$icons"
-    test "$(kreadconfig6 --file plasmarc --group Theme --key name)" = "$style"
-    test "$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__LumenFusion
-    test "$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae.v2
-    test "$(panel_ids)" = "$before"
+    actual_pkg=$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage)
+    actual_scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
+    actual_icons=$(kreadconfig6 --file kdeglobals --group Icons --key Theme)
+    actual_style=$(kreadconfig6 --file plasmarc --group Theme --key name)
+    actual_deco=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme)
+    actual_library=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library)
+    actual_view=$(kreadconfig6 --file kdeglobals --group Colors:View --key BackgroundNormal)
+    expected_view=$(kreadconfig6 --file "/usr/share/color-schemes/$scheme.colors" --group Colors:View --key BackgroundNormal)
+    actual_panels=$(panel_ids)
+    printf 'FUSION2_NATIVE_THEME_READBACK mode=%s package=%s scheme=%s icons=%s plasma=%s deco=%s library=%s view=%s expected_view=%s panels=%s\n' "$mode" "$actual_pkg" "$actual_scheme" "$actual_icons" "$actual_style" "$actual_deco" "$actual_library" "$actual_view" "$expected_view" "$actual_panels"
+    test "$actual_pkg" = "$pkg"
+    test "$actual_scheme" = "$scheme"
+    test "$actual_icons" = "$icons"
+    test "$actual_style" = "$style"
+    test "$actual_deco" = __aurorae__svg__LumenFusion
+    test "$actual_library" = org.kde.kwin.aurorae.v2
+    test -n "$expected_view"
+    test "$actual_view" = "$expected_view"
+    test "$actual_panels" = "$before"
     python3 /qa/test-fusion2-shell.py
 done
 echo FUSION2_NATIVE_THEME_PAIR=pass

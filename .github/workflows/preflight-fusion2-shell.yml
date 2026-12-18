@@ -33,6 +33,7 @@ jobs:
           node qa/test-fusion2-layout.js lumen-build
       - name: Exercise fresh Plasma on two isolated Wayland virtual outputs
         run: |
+          # The session script mirrors startplasma's writable kdedefaults path.
           set -euo pipefail
           base=quay.io/fedora-ostree-desktops/kinoite@sha256:2f96ca5b322caa7df70ac7e4bbc870aef60bff9b97a9266c44aecb9974e213af
           sudo podman pull "$base"
