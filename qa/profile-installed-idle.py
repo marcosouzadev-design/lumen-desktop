@@ -94,6 +94,26 @@ def profile():
            f"XDG_RUNTIME_DIR=/run/user/{uid}",
            f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"]
     capture(env + ["systemctl", "--user", "list-units", "--type=service", "--no-pager"])
+    # Read-only investigation of the owner-reported Live failures on an
+    # isolated installed QA guest. Do not create grubenv, change boot flags,
+    # restart units, reset-failed, or disclose unrelated journal lines.
+    print("QA_SESSION_UNIT_DIAGNOSTICS_BEGIN", flush=True)
+    for name in ("grub-boot-success.service", "plasma-ksplash.service"):
+        capture(env + ["systemctl", "--user", "show", name,
+                       "-p", "ActiveState", "-p", "SubState", "-p", "Result",
+                       "-p", "ExecMainCode", "-p", "ExecMainStatus", "-p", "FragmentPath"])
+        capture(env + ["systemctl", "--user", "cat", name])
+        capture(["journalctl", "-b", "--no-pager", "-n", "60",
+                 "_UID="+str(uid), "_SYSTEMD_USER_UNIT="+name])
+    capture(env + ["systemctl", "--user", "show", "grub-boot-success.timer",
+                   "-p", "ActiveState", "-p", "LastTriggerUSec", "-p", "NextElapseUSecMonotonic"])
+    capture(["findmnt", "--target", "/boot", "-o", "TARGET,FSTYPE,OPTIONS"])
+    capture(["ls", "-ld", "/boot", "/boot/grub2", "/boot/grub2/grubenv",
+             "/usr/sbin/grub2-set-bootflag"])
+    capture(["readlink", "-e", "/boot/grub2/grubenv"])
+    capture(["stat", "-Lc", "%n %F uid=%u gid=%g mode=%a size=%s", "/boot/grub2/grubenv"])
+    capture(["rpm", "-qf", "/usr/sbin/grub2-set-bootflag"])
+    print("QA_SESSION_UNIT_DIAGNOSTICS_END", flush=True)
     import shutil
     qdbus = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or "/usr/lib64/qt6/bin/qdbus"
     capture(env + [qdbus, "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation"])
