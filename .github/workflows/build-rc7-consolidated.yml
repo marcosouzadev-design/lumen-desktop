@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 R2 physical fixes and parallel qualification
+name: Lumen Desktop - RC7 R3 consolidated ISO and parallel qualification
 
 on:
   workflow_dispatch:
@@ -97,7 +97,7 @@ jobs:
           sudo podman run --rm --network=none --entrypoint /bin/bash \
             -v "$signature:/usr/share/plasma/look-and-feel/org.lumen.signature.desktop:ro" \
             "$pinned" -ec 'set -o pipefail; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-global-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-global-packages.txt; echo LUMEN_NATIVE_DEFAULT_PREFLIGHT=pass' 2>&1 | tee ../reports/signature-default-preflight.txt
-          # Optional decoration capability inventory; preserve Breeze as default.
+          # Selectable Aurorae decoration inventory; Lumen Fusion is the staged default.
           sudo podman run --rm --network=none --entrypoint /bin/bash "$pinned" -ec 'find /usr/lib64/qt6/plugins /usr/share/aurorae -iname "*aurorae*" -print 2>/dev/null || true; rpm -qa | grep -Ei "aurorae|kdecoration" || true' | tee ../reports/decoration-capabilities.txt
           sudo podman run --rm --network=none --entrypoint /bin/bash "$pinned" -ec 'test -x /usr/libexec/plasma-changeicons || command -v plasma-changeicons; test -s /usr/lib64/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.v2.so; test -s /usr/share/icons/breeze-dark/index.theme; echo FUSION2_PHYSICAL_FIX_PREFLIGHT=pass' | tee ../reports/physical-fix-preflight.txt
           bash ../qa/build-center-matched.sh "$PWD" "$pinned" 2>&1 | tee ../reports/center-build.txt
@@ -106,6 +106,8 @@ jobs:
           sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
           sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-backup; test -s /usr/libexec/lumen/lumen-backup.py; python3 -c "compile(open(\"/usr/libexec/lumen/lumen-backup.py\").read(), \"lumen-backup.py\", \"exec\")"; restic version; grep -Fx "    backup) launch lumen-backup;;" /usr/bin/lumen-center; grep -F "launch virt-manager --connect qemu:///session" /usr/bin/lumen-center; echo LUMEN_BACKUP_PAYLOAD=pass' | tee ../reports/backup-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'p=/usr/share/plasma/look-and-feel/org.lumen.signature.desktop; test -s "$p/metadata.json"; test -s "$p/contents/defaults"; test -s "$p/contents/layouts/org.kde.plasma.desktop-layout.js"; grep -Fx "LookAndFeelPackage=org.lumen.signature.desktop" /etc/xdg/kdeglobals; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-packages.txt; echo LUMEN_NATIVE_DEFAULT_PAYLOAD=pass' | tee ../reports/signature-default-payload.txt
+          # Verify the exact R3 assets inside the built installed payload before composing the ISO.
+          sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'set -o pipefail; light=/usr/share/plasma/look-and-feel/org.lumen.fusion2.light.desktop; test -s "$light/metadata.json"; test -s "$light/contents/defaults"; test -s "$light/contents/layouts/org.kde.plasma.desktop-layout.js"; kpackagetool6 --global --type Plasma/LookAndFeel --list | grep -F org.lumen.fusion2.light.desktop; grep -Fx "DefaultLightLookAndFeel=org.lumen.fusion2.light.desktop" /etc/xdg/kdeglobals; grep -Fx "DefaultDarkLookAndFeel=org.lumen.signature.desktop" /etc/xdg/kdeglobals; test -s /usr/share/wallpapers/LumenAuroraDark/contents/images/1920x1080.svg; test -s /usr/share/lumen/fusion2/ensure-displays.js; test -x /usr/libexec/lumen/ensure-fusion-displays; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.path; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.timer; grep -Fx "pref(\"browser.tabs.inTitlebar\", 0);" /usr/lib64/firefox/browser/defaults/preferences/zz-lumen-fusion.js; echo FUSION2_R3_PAYLOAD_ASSETS=pass' | tee ../reports/fusion2-r3-payload-assets.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-center-ui; grep -Fx "Exec=/usr/bin/lumen-center-ui" /usr/share/applications/lumen-center.desktop; ldd /usr/bin/lumen-center-ui; QT_QPA_PLATFORM=offscreen /usr/bin/lumen-center-ui --self-test; echo LUMEN_CENTER_PAYLOAD=pass' 2>&1 | tee ../reports/center-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'if command -v clamscan || command -v freshclam; then exit 1; fi; test ! -e /usr/lib/systemd/system/lumen-av-update.service; test ! -e /usr/lib/systemd/system/lumen-av-update.timer; test ! -e /usr/lib/tmpfiles.d/lumen-clamav.conf; echo LUMEN_OPTIONAL_AV_PAYLOAD=pass' | tee ../reports/optional-av-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -s /usr/share/plasma/plasma-welcome/intro-customization.desktop; test -s /usr/share/lumen/branding/lumen-mark.svg; grep -F "Lumen Desktop" /usr/share/plasma/plasma-welcome/intro-customization.desktop' | tee ../reports/onboarding-payload.txt
@@ -248,7 +250,9 @@ jobs:
       - name: Verify boot, security, MCE, apps and absence of bundled AV
         run: python3 qa/boot-av-managed-017.py '${{ matrix.mode }}' iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence --optional-av --native-live --fusion2 --fusion2-consolidated
       - name: Require corrected first appearance readback
-        run: grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*.txt
+        run: |
+          grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*.txt
+          grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -340,6 +344,7 @@ jobs:
           grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_DARK_DEFAULT=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLER_TIMEZONE_CHOICE=pass' evidence/*-report.txt
           grep -E '^QA_IDLE_MEDIAN_KIB=[0-9]+$' evidence/*-report.txt
           grep -E '^QA_RAM_TARGET_DECIMAL_GB=(pass|not-met)$' evidence/*-report.txt
@@ -503,3 +508,321 @@ jobs:
             evidence/*.png
           if-no-files-found: warn
           retention-days: 7
+
+
+  wine-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/profile-installed-idle.py qa/verify-center-runtime.py qa/verify-wine-pe.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - name: Retrieve same-run artifact with verified resumable transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-consolidated.sh Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum gcc-mingw-w64-x86-64
+          x86_64-w64-mingw32-gcc -Os -s -nostdlib -Wl,-e,entry -Wl,--subsystem,console qa/windows-pe-fixture.c -lkernel32 -o /tmp/lumen-qa-fixture.exe
+          test "$(stat -c %s /tmp/lumen-qa-fixture.exe)" -le 65536
+          sha256sum /tmp/lumen-qa-fixture.exe
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Verify installed product maintenance, idle profile and security without recovery
+        env:
+          LUMEN_QA_BAKED_INSTALLER: "1"
+          LUMEN_QA_INSTALLED_SESSION: "1"
+          LUMEN_QA_NATIVE_DEFAULT: "1"
+          LUMEN_QA_FUSION2: "1"
+          LUMEN_QA_CENTER_UI: "1"
+          LUMEN_QA_CENTER_PREVIEW: "1"
+          LUMEN_QA_CENTER_SESSION_THEME: "1"
+          LUMEN_QA_WINE_PE: "1"
+          LUMEN_QA_PE_FILE: "/tmp/lumen-qa-fixture.exe"
+          LUMEN_QA_IDLE_PROFILE: "1"
+          LUMEN_QA_MANDB_PRODUCT: "1"
+          LUMEN_QA_OPTIONAL_AV: "1"
+        run: python3 qa/install-018a.py iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence
+      - name: Require real appearance evidence
+        run: |
+          grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_SESSION_ENV=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_SESSION_THEME=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_WAYLAND_CAPTURE=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_BACKEND_REAL=pass' evidence/*-report.txt
+          python3 qa/extract-center-preview.py evidence/installed-report.txt evidence/center-wayland.png
+          identify evidence/center-wayland.png
+          grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'QA_WINE_WINDOWS_PE=pass' evidence/*-report.txt
+          grep -Fx 'QA_WINE_USER_FLATPAK=pass' evidence/*-report.txt
+          grep -Fx 'QA_SANDBOX_NETWORK_NAMESPACE=pass' evidence/*-report.txt
+          grep -Fx 'QA_SANDBOX_HOST_CANARY=pass' evidence/*-report.txt
+          grep -Eq '^QA_WINE_COMMIT=[0-9a-f]{64}$' evidence/*-report.txt
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC7-R3-wine-sandbox-evidence
+          path: |
+            artifact-origin-iso.json
+            iso/SHA256SUMS
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  vm-guest-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/profile-installed-idle.py qa/verify-center-runtime.py qa/verify-vm-guest-boot.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - name: Retrieve same-run artifact with verified resumable transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-consolidated.sh Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 42949672960
+      - name: Verify installed product maintenance, idle profile and security without recovery
+        env:
+          LUMEN_QA_BAKED_INSTALLER: "1"
+          LUMEN_QA_INSTALLED_SESSION: "1"
+          LUMEN_QA_NATIVE_DEFAULT: "1"
+          LUMEN_QA_FUSION2: "1"
+          LUMEN_QA_CENTER_UI: "1"
+          LUMEN_QA_CENTER_PREVIEW: "1"
+          LUMEN_QA_CENTER_SESSION_THEME: "1"
+          LUMEN_QA_VM_GUEST_BOOT: "1"
+          LUMEN_QA_IDLE_PROFILE: "1"
+          LUMEN_QA_MANDB_PRODUCT: "1"
+          LUMEN_QA_OPTIONAL_AV: "1"
+        run: python3 qa/install-018a.py iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence
+      - name: Require real appearance evidence
+        run: |
+          grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_SESSION_ENV=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_SESSION_THEME=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_WAYLAND_CAPTURE=pass' evidence/*-report.txt
+          grep -Fx 'QA_CENTER_BACKEND_REAL=pass' evidence/*-report.txt
+          python3 qa/extract-center-preview.py evidence/installed-report.txt evidence/center-wayland.png
+          identify evidence/center-wayland.png
+          grep -Fx 'QA_CENTER_RUNTIME=pass' evidence/*-report.txt
+          grep -Fx 'QA_VM_GUEST_SERIAL=pass' evidence/*-report.txt
+          grep -Fx 'QA_VM_TRANSIENT_CLEANUP=pass' evidence/*-report.txt
+          grep -Fx 'QA_VM_GUEST_BOOT=pass' evidence/*-report.txt
+          grep -Eq '^QA_VM_ACCELERATION=(qemu|kvm)$' evidence/*-report.txt
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC7-R3-vm-guest-evidence
+          path: |
+            artifact-origin-iso.json
+            iso/SHA256SUMS
+            evidence/status.txt
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  signed-bootc-secure:
+    needs: finalize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate installer script before downloading ISO
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py qa/verify-signed-bootc.py qa/signed-bootc-registry.py qa/test-signed-bootc-publisher.py
+          python3 qa/test-anaconda-upstream-qa.py
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+          tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
+          scripts = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                     and n.value.startswith("#!/bin/bash\n")]
+          assert len(scripts) == 4, "Expected exactly four embedded Bash scripts"
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          # Prevent reintroducing competing shutdown requests.
+          installer = next(n.value.value for n in tree.body
+                           if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                           and any(isinstance(t, ast.Name) and t.id == "installer" for t in n.targets))
+          assert "systemctl poweroff" not in installer
+          assert "LUMEN_ANACONDA_RETURNED_SUCCESS" in installer
+          assert installer.rstrip().endswith("exit 0")
+          print("INSTALL_SOURCE_GATE=pass")
+          PY
+      - name: Preflight actual private TLS publisher before ISO download
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends skopeo docker-registry openssl curl netcat-openbsd
+          export LUMEN_QA_SIGNED_FIXTURE="$(mktemp -d)"
+          mkdir -p evidence/preflight
+          python3 qa/signed-bootc-registry.py "$LUMEN_QA_SIGNED_FIXTURE" evidence/preflight > evidence/preflight/publisher.log 2>&1 &
+          publisher=$!
+          trap 'kill "$publisher" 2>/dev/null || true; wait "$publisher" || true; rm -rf "$LUMEN_QA_SIGNED_FIXTURE"' EXIT
+          for i in $(seq 1 60); do
+            if ! kill -0 "$publisher"; then
+              cat evidence/preflight/publisher.log evidence/preflight/registry.log || true
+              exit 1
+            fi
+            test ! -f "$LUMEN_QA_SIGNED_FIXTURE/ready" || break
+            sleep 1
+          done
+          test -f "$LUMEN_QA_SIGNED_FIXTURE/ready"
+          if ! python3 qa/test-signed-bootc-publisher.py "$LUMEN_QA_SIGNED_FIXTURE" | tee evidence/preflight/result.log; then
+            tail -n 100 evidence/preflight/publisher.log evidence/preflight/registry.log || true
+            exit 1
+          fi
+          grep -Fx 'QA_SIGNED_PUBLISHER_PREFLIGHT=pass' evidence/preflight/result.log
+      - name: Retrieve same-run artifact with verified resumable transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qa/download-rc7-consolidated.sh Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso iso
+      - name: Verify qualified ISO
+        run: cd iso && sha256sum -c SHA256SUMS
+      - name: Prepare isolated Secure Boot installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick dosfstools mtools openssl xorriso isomd5sum
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          python3 -m py_compile qa/install-018a.py
+          test "$(df -PB1 "$PWD" | awk 'NR==2{print $4}')" -ge 64424509440
+      - name: Test signed switch, unsigned rejection, signed upgrade and rollback across four cold boots
+        env:
+          LUMEN_QA_BAKED_INSTALLER: '1'
+          LUMEN_QA_OPTIONAL_AV: '1'
+          LUMEN_QA_SIGNED_BOOTC: '1'
+          LUMEN_QA_FUSION2: '1'
+        run: |
+          set -euo pipefail
+          export LUMEN_QA_SIGNED_FIXTURE="$(mktemp -d)"
+          mkdir -p evidence
+          python3 qa/signed-bootc-registry.py "$LUMEN_QA_SIGNED_FIXTURE" evidence > evidence/publisher.log 2>&1 &
+          publisher=$!
+          trap 'kill "$publisher" 2>/dev/null || true; wait "$publisher" || true; rm -rf "$LUMEN_QA_SIGNED_FIXTURE"' EXIT
+          for i in $(seq 1 60); do
+            if ! kill -0 "$publisher"; then
+              cat evidence/publisher.log evidence/registry.log || true
+              exit 1
+            fi
+            test ! -f "$LUMEN_QA_SIGNED_FIXTURE/ready" || break
+            sleep 1
+          done
+          test -f "$LUMEN_QA_SIGNED_FIXTURE/ready"
+          python3 qa/install-018a.py iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence
+          test -f "$LUMEN_QA_SIGNED_FIXTURE/published-b"
+      - name: Verify original ISO remained unchanged
+        if: always() && hashFiles('iso/SHA256SUMS') != ''
+        run: cd iso && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-RC7-R3-integrated-signed-bootc-evidence
+          path: |
+            artifact-origin-iso.json
+            iso/SHA256SUMS
+            evidence/status.txt
+            evidence/preflight/*.log
+            evidence/publisher.log
+            evidence/registry.log
+            evidence/qa-boot-media.txt
+            evidence/*-report.txt
+            evidence/repair-trial.txt
+            evidence/*-command.txt
+            evidence/*-qemu.log
+            evidence/*-serial.log
+            evidence/installer-console.log
+            evidence/*.png
+          if-no-files-found: warn
+          retention-days: 14
