@@ -1,0 +1,71 @@
+# Lumen Desktop RC7 R3 — roteiro único de homologação final (PT-BR)
+
+**Estado em 18/12/2026: candidata de engenharia congelada, qualificação virtual 13/13 acumulada. Não é a versão 1.0 de produção.** Este guia substitui os links e hashes de RC6/RC7/R2 para novos testes; os resultados antigos permanecem históricos.
+
+## 1. Baixar e verificar a candidata exata
+
+- [ZIP da ISO RC7 R3 — artefato 17230525430](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17230525430) (GitHub Actions, acesso autenticado; expira em 01/01/2027 às 10:22 BRT).
+- Build: commit `d8b9b255162b89c32c25c366986ee8d43e7f4eac`. Requalificação QA-only: `a4b84ce11270d3ef4639245a49cafb492e8220c3`, sem alteração da ISO.
+- Arquivo extraído: `Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso`.
+- SHA-256 do **ZIP** (4.004.381.100 bytes): `222ea2623e26db3f8c106d0e84940a57c5321d5978ba6fa6805d63b0e373ac41`.
+- SHA-256 da **ISO**: `49ee9ea55088e94a84fd1dd8165b627afcbb2e1a708c832437b521774feeca4e`.
+- Guardar uma cópia verificada localmente antes da expiração. O nome de arquivo é igual ao de outras candidatas; o hash diferencia R3.
+
+No PowerShell, na pasta da ISO extraída:
+
+```powershell
+$iso = ".\Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso"
+$expected = "49ee9ea55088e94a84fd1dd8165b627afcbb2e1a708c832437b521774feeca4e"
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $iso).Hash
+if ($actual -ieq $expected) { "ISO RC7 R3: integridade OK" } else { "HASH DIVERGENTE: NAO UTILIZAR"; throw "ISO incorreta ou corrompida" }
+```
+
+## 2. Teste Live rápido no Acer Nitro 5 (sem alterar SSDs)
+
+Usar pendrive dedicado >= 8 GB sem dados a preservar; verificar o alvo no Rufus pelo tamanho/modelo, selecionar a ISO validada, persistência zero; se perguntado, modo DD. Não formatar o pendrive depois de gravá-lo. Iniciar pela entrada UEFI do pendrive (F12, quando habilitado), Secure Boot ligado. **Não iniciar instalação nos SSDs do notebook.** Kingston A2000 (Windows) e HP S700 (secundário) permanecem intactos.
+
+Testar primeiro somente a tela nativa, sem monitor externo:
+
+- [ ] Boot até desktop com PT-BR, Aurora, Fusion Dark padrão e barra inferior única.
+- [ ] Super com logo, busca, favoritos, relógio/data e teclado ABNT2; Sobre, Configurações e Center com identidade correta.
+- [ ] Dolphin e Firefox novos exibem controles Lumen à direita; no Firefox a barra de título nativa é padrão editável (não política bloqueada). Testar opção oposta e restauração, se desejado.
+- [ ] No controle nativo de brilho/cor do KDE, alternar escuro → claro → escuro; nome/cores, ícones, decoração e painéis mantêm identidade Lumen. Não trocar manualmente para Breeze.
+- [ ] Lumen Center, rede Wi-Fi, áudio, Bluetooth, touchpad e suspensão/retorno, quando seguro.
+- [ ] Desligamento completo e retorno ao Windows pelo NVMe, retirando o pendrive.
+- [ ] HDMI e monitor Philips pelo switch: **pendente por indisponibilidade do monitor**, não bloqueia a execução dos outros testes; quando disponível, testar boot/hotplug, estendido, espelho, reconexão, desligamento e estática. Não tratar preflight virtual de dois monitores como aprovação física.
+
+Salvar as evidências antes de desligar (Live não persistente):
+
+```bash
+lumen-live-diagnostics | tee ~/lumen-rc7-r3-fisico.txt
+```
+
+Fechar aplicações dispensáveis, aguardar estabilização antes das medições. O Live é diagnóstico, não comprova RAM/boot instalados. Não enviar senhas, dados pessoais ou identificadores privados.
+
+## 3. Instalação gráfica/OOBE em VM descartável
+
+Executar as duas rodadas descritas no [procedimento gráfico manual](RC7-INTERACTIVE-QA-PTBR.md) **substituindo exclusivamente o link e hash R2 daquele documento por R3 acima**. Usar VM nova, UEFI/Secure Boot com confiança compatível quando suportado, 4 vCPU/6 GiB RAM e um disco virtual vazio de pelo menos 40 GiB por rodada, sem discos físicos/passthrough/pastas compartilhadas; nenhum disco real deve estar acessível ao instalador. Se houver dúvida de destino, cancelar.
+
+- [ ] Não criptografada: destino explícito, revisar, instalar, retirar ISO e iniciar pelo disco virtual, concluir OOBE/conta QA e verificar login.
+- [ ] Criptografada: nova VM/disco virtual, selecionar LUKS2, senha temporária que não será registrada; duas inicializações após retirar ISO, desbloqueio e persistência de arquivo de teste.
+- [ ] Na sessão instalada: alternância nativa Claro/Escuro, tema persiste após logout e reinício; confirmar configurações, menu, busca, Center e backup/restauração em pasta de teste.
+- [ ] Verificações do guia: Secure Boot, SELinux enforcing, firewalld, bootc, /usr montado somente leitura, mídia Live ausente.
+- [ ] VM de Windows licenciada e aplicativos Windows/jogos representativos em ambiente autorizado, com limitações registradas. O PE sintético e convidado de QA já passaram; não equivalem a compatibilidade comercial completa nem Windows real.
+
+## 4. Desempenho e produção — ainda pendentes
+
+Em instalação física dedicada, autorizada e isolada (não os SSDs atuais), medir boot <=15 s e RAM instalada ociosa <1 GB decimal com metodologia comparável, aceleração gráfica e aplicações fechadas; não reduzir segurança ou acessibilidade para atingir meta. Em QA virtual R3, boot instalado 8,250 s (baseline) e 8,832 s (experimento); mediana 1.365.956 e 1.244.584 KiB (~1,399 e 1,274 GB decimais). Perfis experimentais são QA-only, não padrão da ISO; resultados de VMs separadas são descritivos, não prova causal.
+
+Canal permanente e custódia de assinatura dependem de decisão explícita do proprietário; veja [produção](PRODUCTION-UPDATES.md). Chaves QA jamais podem ser reutilizadas. LUKS2 e bootc assinado passaram em cenários separados, mas o teste combinado LUKS2 + atualização assinada de produção, rotação, revogação/rejeição e recuperação/interrupção continuam em aberto. O scanner AV permanece opcional após instalação; ISO sem AV residente conforme escopo aprovado.
+
+## 5. Evidência automatizada congelada
+
+| Critério | Resultado / referência |
+| --- | --- |
+| Build/finalize, 4 tipos de firmware, GUI não destrutiva, LUKS2, bootc assinado | 9 jobs PASS no [run 50288415508](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508); 4 reprovados pela leitura de configuração da sessão QA |
+| Sessão padrão, experimental, Wine PE/sandbox, libvirt convidado | 4/4 PASS no [run 50311034200](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200), mesma ISO/hash; temas efetivos claro/escuro, paletas e IDs de painéis preservados |
+| Fast source | [50311034163](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034163) PASS |
+
+Arquivos de evidência da requalificação expiram em 25/12/2026 (BRT): [baseline](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17235051754), [experimento](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17233803336), [Wine](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17234467655), [VM](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17234710718). [LUKS2](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17232480075) e [bootc assinado](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17232742270).
+
+Reportar cada item como aprovado, falhou ou não testado. Não declarar Release 1.0 enquanto critérios originais e aprovação final não forem atendidos. Não repetir CI já aprovado ou reconstruir ISO sem bloqueio real; preservar esta mídia exata para os testes manuais.
