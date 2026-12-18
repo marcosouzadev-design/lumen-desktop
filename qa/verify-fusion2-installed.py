@@ -8,6 +8,36 @@ assert pathlib.Path("/etc/lumen-qa/session-fixture-ready").is_file()
 runtime=pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 sockets=[p.name for p in runtime.glob("wayland-*") if stat.S_ISSOCK(p.stat().st_mode)]
 assert len(sockets)==1,sockets
+# runuser starts an isolated environment, not the active Plasma session.
+# Discover the actual same-UID KDE session selectors (including the
+# writable kdedefaults directory); never write or fake the theme readback.
+modern=pathlib.Path("/usr/share/lumen/fusion2/ensure-displays.js").is_file()
+if modern:
+    keys={"XDG_CONFIG_HOME","XDG_CONFIG_DIRS","XDG_DATA_HOME","XDG_DATA_DIRS",
+          "XDG_CURRENT_DESKTOP","XDG_SESSION_DESKTOP","DESKTOP_SESSION",
+          "KDE_FULL_SESSION","KDE_SESSION_VERSION","QT_QPA_PLATFORMTHEME"}
+    session_env=subprocess.run(["systemctl","--user","show-environment"],
+        text=True,capture_output=True,timeout=10,check=True)
+    actual={}
+    for line in session_env.stdout.splitlines():
+        key,sep,value=line.partition("=")
+        if sep and key in keys: actual[key]=value
+    pids=subprocess.check_output(["pgrep","-u",str(os.getuid()),"-x","plasmashell"],text=True).split()
+    assert len(pids)==1,pids
+    for item in pathlib.Path("/proc",pids[0],"environ").read_bytes().split(b"\0"):
+        key,sep,value=item.partition(b"=")
+        if sep and key.decode("ascii",errors="ignore") in keys:
+            actual[key.decode("ascii")]=value.decode("utf-8",errors="strict")
+    assert "KDE" in actual.get("XDG_CURRENT_DESKTOP","").split(":"), "Real KDE session not discovered"
+    config_home=pathlib.Path(actual.get("XDG_CONFIG_HOME",str(pathlib.Path.home()/".config")))
+    config_dirs=actual.get("XDG_CONFIG_DIRS","")
+    print("FUSION2_INSTALLED_CONFIG_DIRS="+config_dirs,flush=True)
+    assert str(config_home/"kdedefaults") in config_dirs.split(":"), "Running KDE session did not expose writable theme defaults"
+    assert (config_home/"kdedefaults").is_dir(), "Native theme defaults directory missing"
+    for key in keys:
+        if key in actual: os.environ[key]=actual[key]
+        else: os.environ.pop(key,None)
+    print("FUSION2_INSTALLED_SESSION_ENV=pass",flush=True)
 os.environ.update(QT_QPA_PLATFORM="wayland",WAYLAND_DISPLAY=sockets[0],XDG_CURRENT_DESKTOP="KDE")
 def native_result(value):
     m=re.fullmatch(r"QA_LIVE_NATIVE_RESULT=([1-9][0-9]*):pass",value.strip())
@@ -97,7 +127,7 @@ print("FUSION2_INSTALLER_TIMEZONE_CHOICE=pass",flush=True)
 assert cfg("kcm-about-distrorc","General","Version")=="RC7"
 # R3 uses actual native global-theme packages, not just the color-only helper.
 # Frozen R2 has no display reconciler, so its historical evidence is unaffected.
-if pathlib.Path("/usr/share/lumen/fusion2/ensure-displays.js").is_file():
+if modern:
     dark=cfg("kdeglobals","KDE","DefaultDarkLookAndFeel")
     light=cfg("kdeglobals","KDE","DefaultLightLookAndFeel")
     assert dark=="org.lumen.signature.desktop" and light=="org.lumen.fusion2.light.desktop"
@@ -110,13 +140,20 @@ if pathlib.Path("/usr/share/lumen/fusion2/ensure-displays.js").is_file():
     def assert_native(pkg,scheme,icons,style):
         print(run("plasma-apply-lookandfeel","--apply",pkg),flush=True)
         time.sleep(3)
-        assert cfg("kdeglobals","KDE","LookAndFeelPackage")==pkg
-        assert cfg("kdeglobals","General","ColorScheme")==scheme
-        assert cfg("kdeglobals","Icons","Theme")==icons
-        assert cfg("plasmarc","Theme","name")==style
-        assert cfg("kwinrc","org.kde.kdecoration2","theme")=="__aurorae__svg__LumenFusion"
-        assert cfg("kwinrc","org.kde.kdecoration2","library")=="org.kde.kwin.aurorae.v2"
-        assert panel_ids()==before,"native theme switch replaced panels"
+        actual=(cfg("kdeglobals","KDE","LookAndFeelPackage"),
+                cfg("kdeglobals","General","ColorScheme"),
+                cfg("kdeglobals","Icons","Theme"),
+                cfg("plasmarc","Theme","name"),
+                cfg("kwinrc","org.kde.kdecoration2","theme"),
+                cfg("kwinrc","org.kde.kdecoration2","library"),
+                cfg("kdeglobals","Colors:View","BackgroundNormal"),
+                panel_ids())
+        view=cfg("/usr/share/color-schemes/"+scheme+".colors","Colors:View","BackgroundNormal")
+        assert view,"Missing reference palette"
+        expected=(pkg,scheme,icons,style,"__aurorae__svg__LumenFusion",
+                  "org.kde.kwin.aurorae.v2",view,before)
+        print("FUSION2_INSTALLED_NATIVE_READBACK actual="+repr(actual)+" expected="+repr(expected),flush=True)
+        assert actual==expected,(actual,expected)
         layout()
     try:
         assert_native(light,"LumenFusion","LumenFusionLight","default")
