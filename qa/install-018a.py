@@ -59,7 +59,10 @@ graphical_timer_trial = os.environ.get("LUMEN_QA_GRAPHICAL_TIMER_TRIAL") == "1"
 assert not graphical_timer_trial or (luks_repeat and late_unlock and optional_av)
 signed_trial = os.environ.get("LUMEN_QA_SIGNED_BOOTC") == "1"
 rollback_trial = os.environ.get("LUMEN_QA_LOCAL_ROLLBACK") == "1"
-assert not signed_trial or (optional_av and baked_trial and not rollback_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
+# Combined gate reuses signed four-boot lifecycle, not the separate two-boot
+# maintenance trial. Both test types must still run independently when selected.
+assert not signed_trial or (optional_av and baked_trial and not rollback_trial and not session_trial and not luks_repeat and not av_online and not mandb_trial and not mandb_product)
+signed_encrypted_trial = signed_trial and luks_trial
 assert not rollback_trial or (optional_av and baked_trial and not session_trial and not luks_trial and not av_online and not mandb_trial and not mandb_product)
 # Unique disposable VM passphrase. Never a user credential or a production key.
 luks_passphrase = secrets.token_hex(16) if luks_trial else None
@@ -365,6 +368,10 @@ if luks_trial:
         end = "echo LUMEN_INSTALLED_QA_END\nsync\n"
         assert ks.count(end) == 1
         ks = ks.replace(end, end + 'if test "$rc" -eq 0; then\n    sleep 20\n    systemctl poweroff\n    exit 0\nfi\n', 1)
+    if signed_encrypted_trial:
+        persistence = pathlib.Path(__file__).with_name("verify-encrypted-persistence.py").read_text()
+        compile(persistence, "verify-encrypted-persistence.py", "exec")
+        crypto_checks += "check python3 - <<'QA_PERSIST_PY'\n" + persistence + "QA_PERSIST_PY\n"
     ks = ks.replace(anchor, crypto_checks + anchor, 1)
 
 
@@ -946,13 +953,14 @@ try:
     baseline_ok = False
     boot_ids = []
     crypto_ids = []
+    signed_luks_ids = []
     phases = ("installed", "installed-second", "installed-rollback") if rollback_trial else (("installed", "installed-second") if (luks_repeat or av_online) else ("installed", "installed-repair"))
     if signed_trial:
         phases = ("installed", "installed-second", "installed-updated", "installed-rollback")
     for phase in phases:
         vm = VM(phase, False)
         if luks_trial:
-            assert phase in ("installed", "installed-second")
+            assert phase in (("installed", "installed-second", "installed-updated", "installed-rollback") if signed_encrypted_trial else ("installed", "installed-second"))
             # A single keyboard attempt in an isolated VM. Capture the pre-unlock
             # screen; do not send a credential to any real disk or remote host.
             delay = 90 if late_unlock and phase == "installed-second" else 45
@@ -1017,6 +1025,16 @@ try:
                             "installed-updated":"rollback-queued", "installed-rollback":"restored"}[phase]
                 assert "QA_SIGNED_BOOTC=" + expected in report.splitlines()
                 assert "LUMEN_OPTIONAL_AV_RUNTIME=pass" in report.splitlines()
+                if signed_encrypted_trial:
+                    disks = re.findall(r"^QA_LUKS_CONTAINER_UUID=([0-9a-f-]{36})$", report, re.M)
+                    persistence_ids = re.findall(r"^QA_PERSIST_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
+                    assert len(disks) == 1 and persistence_ids == ids
+                    signed_luks_ids.extend(disks)
+                    assert "QA_LUKS2_ROOT=pass" in report.splitlines()
+                    expected_persistence = "created" if phase == "installed" else "verified"
+                    assert "QA_ENCRYPTED_PERSISTENCE=" + expected_persistence in report.splitlines()
+                    if phase in ("installed", "installed-second"):
+                        assert "QA_BOOTC_UNSIGNED_REJECTED=pass" in report.splitlines()
                 vm.p.wait(timeout=120)
                 assert vm.p.returncode == 0
                 vm.close()
@@ -1026,6 +1044,9 @@ try:
                 assert len(set(boot_ids)) == 4 and len(set(crypto_ids)) == 3
                 assert crypto_ids[1] == crypto_ids[3]
                 print("QA_SIGNED_BOOTC_FOUR_BOOTS=pass", flush=True)
+                if signed_encrypted_trial:
+                    assert len(signed_luks_ids) == 4 and len(set(signed_luks_ids)) == 1
+                    print("QA_SIGNED_BOOTC_LUKS2_FOUR_BOOTS=pass", flush=True)
             if rollback_trial:
                 ids = re.findall(r"^QA_ROLLBACK_BOOT_ID=([0-9a-f-]{36})$", report, re.M)
                 digests = re.findall(r"^QA_ROLLBACK_BOOT_DIGEST=(sha256:[0-9a-f]{64})$", report, re.M)
@@ -1102,7 +1123,11 @@ try:
     elif signed_trial:
         assert len(set(boot_ids)) == 4 and len(crypto_ids) == 4
         assert len(set(crypto_ids)) == 3 and crypto_ids[1] == crypto_ids[3]
-        (out / "status.txt").write_text("PASS: signed bootc switch, unsigned upgrade rejection, signed upgrade and rollback across four cold boots; QA registry only\n")
+        if signed_encrypted_trial:
+            assert len(signed_luks_ids) == 4 and len(set(signed_luks_ids)) == 1
+            (out / "status.txt").write_text("PASS: LUKS2 root and encrypted persistence across signed bootc switch, unsigned rejection, signed upgrade and rollback; four cold boots; QA registry only\n")
+        else:
+            (out / "status.txt").write_text("PASS: signed bootc switch, unsigned upgrade rejection, signed upgrade and rollback across four cold boots; QA registry only\n")
     elif rollback_trial:
         assert len(set(boot_ids)) == 3 and len(crypto_ids) == 3
         assert crypto_ids[0] != crypto_ids[1] and crypto_ids[0] == crypto_ids[2]

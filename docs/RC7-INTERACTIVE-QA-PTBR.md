@@ -1,10 +1,10 @@
-# Lumen Desktop RC7 R2 — homologação gráfica manual (VM isolada)
+# Lumen Desktop RC7 R3 — homologação gráfica manual (VM isolada)
 
 ## Candidata de engenharia e segurança
 
-- ISO congelada: [artefato R2 17157251212](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50134113905/artifacts/17157251212).
+- ISO congelada: [artefato R3 17230525430](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17230525430).
 - Arquivo: Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso
-- SHA256: 5ce4d96f36426881e5479ecea93fc197e1adddb31b122756410b25a52fc6c7fa
+- SHA256: 49ee9ea55088e94a84fd1dd8165b627afcbb2e1a708c832437b521774feeca4e
 - No PowerShell, executar Get-FileHash -Algorithm SHA256 -LiteralPath ".\Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso" no diretório da ISO extraída e comparar o hash.
 - VM nova: UEFI, Secure Boot com confiança UEFI CA Linux compatível, 4 vCPU, 6 GiB RAM, um disco virtual vazio de pelo menos 40 GiB e a ISO em unidade óptica virtual. Sem rede inicialmente, sem discos físicos, sem passthrough, sem pastas compartilhadas. Esses recursos são de QA, não requisitos mínimos do produto. Registrar limitações do hipervisor.
 - NUNCA instalar nos SSDs internos do notebook, em pendrive com dados ou em disco virtual existente. Se houver outro destino além do disco descartável recém-criado, cancelar.
