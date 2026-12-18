@@ -69,3 +69,11 @@ Canal permanente e custódia de assinatura dependem de decisão explícita do pr
 Arquivos de evidência da requalificação expiram em 25/12/2026 (BRT): [baseline](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17235051754), [experimento](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17233803336), [Wine](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17234467655), [VM](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50311034200/artifacts/17234710718). [LUKS2](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17232480075) e [bootc assinado](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17232742270).
 
 Reportar cada item como aprovado, falhou ou não testado. Não declarar Release 1.0 enquanto critérios originais e aprovação final não forem atendidos. Não repetir CI já aprovado ou reconstruir ISO sem bloqueio real; preservar esta mídia exata para os testes manuais.
+
+## 6. Resultado físico reportado pelo proprietário — 18/12/2026
+
+Checklist inicial na sessão Live RC7 R3: 15/15 itens reportados como aprovados pelo operador, não inferidos do CI.
+
+- Aparência/UX (10/10): Dark aplicado automaticamente, wallpaper Aurora correto, barra inferior centralizada, menu Super, contraste na bandeja, ícones distintos de Configurações e Lumen Center, controles Lumen à direita no Dolphin, Firefox com barra de título e controles Lumen desde o início sem ajuste manual, relógio/data/ABNT2 corretos, Sobre identifica Lumen.
+- Hardware funcional (5/5): Wi-Fi/navegação, áudio, Bluetooth, touchpad, suspensão e retorno.
+- A confirmação específica da alternância pelo controle nativo Brilho e cor (escuro/claro/escuro), readback efetivo de tema, diagnóstico de segurança/RAM/boot, desligamento e HDMI físico continuam aguardando evidência; não equiparar este checklist à homologação física ou release 1.0 completa. Nenhum teste em SSD físico ou mudança de driver autorizado.
