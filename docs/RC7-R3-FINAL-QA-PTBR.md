@@ -77,3 +77,10 @@ Checklist inicial na sessão Live RC7 R3: 15/15 itens reportados como aprovados 
 - Aparência/UX (10/10): Dark aplicado automaticamente, wallpaper Aurora correto, barra inferior centralizada, menu Super, contraste na bandeja, ícones distintos de Configurações e Lumen Center, controles Lumen à direita no Dolphin, Firefox com barra de título e controles Lumen desde o início sem ajuste manual, relógio/data/ABNT2 corretos, Sobre identifica Lumen.
 - Hardware funcional (5/5): Wi-Fi/navegação, áudio, Bluetooth, touchpad, suspensão e retorno.
 - A confirmação específica da alternância pelo controle nativo Brilho e cor (escuro/claro/escuro), readback efetivo de tema, diagnóstico de segurança/RAM/boot, desligamento e HDMI físico continuam aguardando evidência; não equiparar este checklist à homologação física ou release 1.0 completa. Nenhum teste em SSD físico ou mudança de driver autorizado.
+
+### Diagnóstico físico Live complementar — 18/12/2026
+
+- UEFI, Secure Boot enabled, SELinux Enforcing, firewalld active, Wayland; Intel UHD 630/i915 com hardware rendering Mesa 26.2.8 e EGL, NVIDIA GTX 1050/nouveau detectada (offload não verificado). Wi-Fi conectado; áudio disponível e teste funcional aprovado anteriormente.
+- Boot 57,719 s (firmware 7,081; loader 26,677; kernel 0,952; initrd 4,801; userspace 18,205); R2 56,359 s, diferença +1,360 s, não medida instalada.
+- RAM samples 3527276/3488296/3520096 KiB de 16196504 KiB, mediana 3520096 KiB (~3,36 GiB, 3,60 GB decimal); Firefox e systemsettings presentes na lista RSS, memória compartilhada não deduzida; swap 0 B, 12 GiB disponíveis. Não é benchmark em repouso nem comparação causal.
+- 0 unidades de sistema em falha; duas unidades de usuário em falha: grub-boot-success.service e plasma-ksplash.service. Causa e impacto ainda não estabelecidos. Antes de encerrar Live, solicitar status/Result/ExecMainStatus e journal da sessão atual, sem restart, reset-failed, sudo ou alterações de bootloader. O critério específico de alternância nativa ainda aguarda confirmação física; HDMI continua adiado. Não alterar a ISO até interpretar os logs.
