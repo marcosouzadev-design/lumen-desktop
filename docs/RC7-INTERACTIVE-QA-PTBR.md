@@ -29,6 +29,8 @@ bootc status
 findmnt -no SOURCE,OPTIONS /usr
 systemd-analyze
 free -b
+systemctl --failed --no-pager
+systemctl --user --failed --no-pager
 ```
 
 ## Teste 2 — instalação gráfica criptografada
@@ -38,3 +40,20 @@ Repetir em outra VM/disco virtual vazio independente, ativando criptografia, usa
 ## Evidências e limites
 
 Registrar por etapa: aprovado, falhou ou não testado; hash, plataforma da VM, idioma/layout, telas de destino e revisão, conclusão, boot sem ISO, primeiro login e persistência. Remover senhas, UUIDs e dados pessoais das evidências. Teste automatizado Kickstart/LUKS2 e abertura do instalador já passaram; não equivalem à instalação gráfica. R3 automática avançou até Destinação sem disco selecionado e parou sem particionar. Este guia é procedimento pendente, não resultado. Hardware físico, HDMI, RAM instalada e release trust têm gates separados. Não instalar nos discos internos para homologação física Live.
+
+
+## Diagnóstico adicional GRUB — somente na VM instalada
+
+O ensaio automatizado de 19/12/2026 demonstrou que é possível escrever o indicador `boot_success` em namespace privado mantendo /boot global ro. Porém, a configuração principal apresentou zero referências diretas ao indicador. Antes de decidir uma correção para o serviço original, coletar apenas estas evidências **na VM descartável instalada e sem ISO conectada**, depois de pelo menos 3 minutos de sessão:
+
+```bash
+printf '%s\n' '=== Bootloader/status ==='
+systemctl --user show grub-boot-success.service -p ActiveState -p Result -p ExecMainStatus
+findmnt -n -M /boot -o FSTYPE,VFS-OPTIONS,FS-OPTIONS
+sudo bootupctl status
+printf '%s\n' '=== Inventario dos arquivos GRUB (sem UUIDs ou conteudo integral) ==='
+sudo find /boot/grub2 /boot/efi/EFI -type f -name '*.cfg' -exec grep -HcE 'boot_success|boot_indeterminate|menu_auto_hide|menu_hide_ok|boot_counter|boot_count|fallback' {} +
+sudo find /boot/grub2 /boot/efi/EFI -type f -name '*.cfg' -exec grep -HcE 'source|configfile|blscfg' {} +
+```
+
+A listagem e contagens são triagem, não análise completa da cadeia ativa. Se bootupctl não estiver disponível, se diretório estiver ausente ou grep retornar zero, registrar o resultado; não criar arquivos nem alterar montagem. A etapa seguinte pode solicitar leitura seletiva dos includes, com UUIDs removidos. Não executar grub2-set-bootflag, editar variáveis, remontar /boot, reiniciar/mascarar unidades ou modificar UEFI. Fazer isso com os dois tipos de instalação se viável; não trocar os discos físicos por uma VM raw.
