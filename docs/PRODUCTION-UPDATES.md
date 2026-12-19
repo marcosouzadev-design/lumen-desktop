@@ -1,6 +1,6 @@
 # Production update channel — release gate
 
-Status: private QA approved on frozen RC7 R3 (50288415508, job 155165937584); production publication NOT authorized or configured.
+Status: private QA approved on frozen RC7 R3 (50288415508, job 155165937584), including combined encrypted regression (50382159669, job 155437591194); production publication NOT authorized or configured.
 
 ## Required before activation
 
@@ -22,3 +22,6 @@ RC7 R2 private evidence: [50156268648](https://github.com/marcosouzadev-design/l
 
 
 RC7 R3 private fixture evidence: [50288415508 / signed-bootc-secure](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/job/155165937584), [artifact 17232742270](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50288415508/artifacts/17232742270). Actual private TLS publisher preflight, two unsigned rejections and four cold boot signed switch/upgrade/rollback gate PASS. Same engineering R3 ISO SHA256 49ee9ea55088e94a84fd1dd8165b627afcbb2e1a708c832437b521774feeca4e. Separately, encrypted job 155165937419 reports LUKS2 two cold boots PASS; no combined encrypted signed-update, production policy, key rotation, interruption/recovery or permanent registry approval inferred. No production credentials/publication; keep owner decisions and independent verification mandatory.
+
+
+RC7 R3 combined private fixture evidence (reviewed 2026-12-19): [50382159669 / signed-encrypted-secure](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/job/155437591194), [artifact 17268230602](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/artifacts/17268230602). Exact R3 ISO hash as above; four distinct installed cold boots on the same LUKS2 container, data canary persisted; two actual unsigned rejections, signed switch A, signed upgrade B and rollback returned exact A digest. Supersedes earlier private combined-test pending status, not the production gates: permanent registry, custody/rotation/revocation, wrong-key/wrong-repository, interruption/recovery and independent production verification remain open. No production changes or publication.

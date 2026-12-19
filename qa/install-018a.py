@@ -40,6 +40,8 @@ software_shell_trial = os.environ.get("LUMEN_QA_SOFTWARE_SHELL") == "1"
 assert not software_shell_trial or profile_trial
 allocator_trial = os.environ.get("LUMEN_QA_ALLOCATOR_TRIAL") == "1"
 assert not allocator_trial or software_shell_trial
+grub_namespace_trial = os.environ.get("LUMEN_QA_GRUB_NAMESPACE") == "1"
+assert not grub_namespace_trial or (baked_trial and profile_trial and not layout_profile and not software_shell_trial and not allocator_trial)
 assert not layout_restart or not (software_shell_trial or allocator_trial)
 mandb_trial = os.environ.get("LUMEN_QA_DEFER_MANDB") == "1"
 assert not mandb_trial or profile_trial
@@ -539,6 +541,12 @@ if session_trial:
         anchor = '    check pgrep -u "$uid" -x plasmashell\n'
         assert session_probe.count(anchor) == 1
         session_probe = session_probe.replace(anchor, "    check python3 /etc/lumen-qa/profile-idle.py\n" + anchor, 1)
+        if grub_namespace_trial:
+            grub_probe=pathlib.Path(__file__).with_name("verify-grub-private-namespace.py").read_text()
+            compile(grub_probe, "verify-grub-private-namespace.py", "exec")
+            post_fixture += "\ncat > /etc/lumen-qa/grub-namespace.py <<'QA_GRUB_PY'\n" + grub_probe + "QA_GRUB_PY\n"
+            post_fixture += "chmod 0644 /etc/lumen-qa/grub-namespace.py\nrestorecon /etc/lumen-qa/grub-namespace.py\ntouch /etc/lumen-qa/grub-namespace-trial\n"
+            session_probe=session_probe.replace(anchor, '    if test "$rc" -eq 0; then\n        check python3 /etc/lumen-qa/grub-namespace.py\n    fi\n'+anchor, 1)
         if layout_profile:
             layout_anchor='    check runuser -u lumenqa -- env USER=lumenqa XDG_SESSION_TYPE=wayland XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" python3 /etc/lumen-qa/session-test.py\n'
             assert session_probe.count(layout_anchor)==1

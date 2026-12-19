@@ -1,6 +1,6 @@
 # Lumen Desktop RC7 R3 — roteiro único de homologação final (PT-BR)
 
-**Estado em 18/12/2026: candidata de engenharia congelada, qualificação virtual 13/13 acumulada. Não é a versão 1.0 de produção.** Este guia substitui os links e hashes de RC6/RC7/R2 para novos testes; os resultados antigos permanecem históricos.
+**Estado em 19/12/2026: candidata de engenharia congelada, qualificação virtual 13/13 acumulada mais a validação integrada LUKS2/bootc aprovada; diagnóstico GRUB concluído, correção pendente. Não é a versão 1.0 de produção.** Este guia substitui os links e hashes de RC6/RC7/R2 para novos testes; os resultados antigos permanecem históricos.
 
 ## 1. Baixar e verificar a candidata exata
 
@@ -44,7 +44,7 @@ Fechar aplicações dispensáveis, aguardar estabilização antes das medições
 
 ## 3. Instalação gráfica/OOBE em VM descartável
 
-Executar as duas rodadas descritas no [procedimento gráfico manual](RC7-INTERACTIVE-QA-PTBR.md) **substituindo exclusivamente o link e hash R2 daquele documento por R3 acima**. Usar VM nova, UEFI/Secure Boot com confiança compatível quando suportado, 4 vCPU/6 GiB RAM e um disco virtual vazio de pelo menos 40 GiB por rodada, sem discos físicos/passthrough/pastas compartilhadas; nenhum disco real deve estar acessível ao instalador. Se houver dúvida de destino, cancelar.
+Executar as duas rodadas descritas no [procedimento gráfico manual](RC7-INTERACTIVE-QA-PTBR.md) (guia já atualizado para o link e hash R3 acima). Usar VM nova, UEFI/Secure Boot com confiança compatível quando suportado, 4 vCPU/6 GiB RAM e um disco virtual vazio de pelo menos 40 GiB por rodada, sem discos físicos/passthrough/pastas compartilhadas; nenhum disco real deve estar acessível ao instalador. Se houver dúvida de destino, cancelar.
 
 - [ ] Não criptografada: destino explícito, revisar, instalar, retirar ISO e iniciar pelo disco virtual, concluir OOBE/conta QA e verificar login.
 - [ ] Criptografada: nova VM/disco virtual, selecionar LUKS2, senha temporária que não será registrada; duas inicializações após retirar ISO, desbloqueio e persistência de arquivo de teste.
@@ -56,7 +56,7 @@ Executar as duas rodadas descritas no [procedimento gráfico manual](RC7-INTERAC
 
 Em instalação física dedicada, autorizada e isolada (não os SSDs atuais), medir boot <=15 s e RAM instalada ociosa <1 GB decimal com metodologia comparável, aceleração gráfica e aplicações fechadas; não reduzir segurança ou acessibilidade para atingir meta. Em QA virtual R3, boot instalado 8,250 s (baseline) e 8,832 s (experimento); mediana 1.365.956 e 1.244.584 KiB (~1,399 e 1,274 GB decimais). Perfis experimentais são QA-only, não padrão da ISO; resultados de VMs separadas são descritivos, não prova causal.
 
-Canal permanente e custódia de assinatura dependem de decisão explícita do proprietário; veja [produção](PRODUCTION-UPDATES.md). Chaves QA jamais podem ser reutilizadas. LUKS2 e bootc assinado passaram em cenários separados, mas o teste combinado LUKS2 + atualização assinada de produção, rotação, revogação/rejeição e recuperação/interrupção continuam em aberto. O scanner AV permanece opcional após instalação; ISO sem AV residente conforme escopo aprovado.
+Canal permanente e custódia de assinatura dependem de decisão explícita do proprietário; veja [produção](PRODUCTION-UPDATES.md). Chaves QA jamais podem ser reutilizadas. LUKS2 e bootc assinado passaram em cenários separados e também combinados no registro TLS privado de QA. O teste combinado com o canal de produção, rotação, revogação/rejeição e recuperação/interrupção continuam em aberto. O scanner AV permanece opcional após instalação; ISO sem AV residente conforme escopo aprovado.
 
 ## 5. Evidência automatizada congelada
 
@@ -95,3 +95,12 @@ Checklist inicial na sessão Live RC7 R3: 15/15 itens reportados como aprovados 
 ### Reteste físico da alternância nativa — 18/12/2026
 
 O proprietário confirmou que a alternância escuro/claro/escuro pelo menu **Brilho e cor** funcionou perfeitamente, preservando a identidade visual Lumen. Este resultado encerra o item funcional de regressão observado na R2 para a tela nativa: 15/15 do checklist inicial mais a alternância nativa aprovada. Não há readback KConfig físico adicional informado; a afirmação é aceitação visual do operador, complementada pelo readback automatizado anterior. Desligamento físico da R3, HDMI/múltiplas telas físicas e diagnóstico das unidades instaladas seguem como itens distintos. Não requer nova compilação por aparência.
+
+
+### Resultado CI de 18/12/2026 — conferido em 19/12/2026
+
+- [Fast source 50382159739](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159739) PASS, fonte 45a3da7f41eab295bd99102df931d3adaf8e13b0.
+- [LUKS2 + bootc assinado 50382159669](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/job/155437591194) PASS, [evidência 17268230602](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/artifacts/17268230602). Quatro boot IDs distintos; mesmo UUID LUKS2 nas quatro inicializações; canário criado e verificado nas três subsequentes. Rejeições reais de switch e upgrade sem assinatura, switch A, upgrade B e rollback para o digest exato A. Secure Boot, SELinux, firewall, raiz ro e desligamentos verificados. ISO e ZIP fixados e hash original preservado. Registro privado TLS e chave efêmera, não canal de produção.
+- [Diagnóstico 50379516766](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50379516766/job/155427962282) PASS de coleta, [evidência 17264536860](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50379516766/artifacts/17264536860). Na instalação: grub-boot-success.service failed (status 1); grubenv existe, root:root, modo 0600, 1024 bytes; /boot ext4 ro; journal "Creating tmpfile failed: Read-only file system". Causa instalada diferente do Live (arquivo ausente). plasma-ksplash.service inactive/dead, Result=success, status 0, mesmo aviso portal apareceu sem timeout. Não mascarar serviço nem remover a proteção de /boot.
+- Boot instalado VM 14,975 s (kernel 0,995; initrd 1,658; userspace 12,321), sem medir firmware/loader; mediana 1.353.256 KiB (~1,386 GB decimal), target RAM não atingido. Não é aferição física.
+- Novo ensaio QA-only na mesma ISO: namespace privado de montagem, somente se /boot for ro no VFS e rw no superbloco, chamar o binário GRUB existente com permissão root exclusiva do guest descartável; comparar variável boot_success, demais variáveis, metadados, hash grub.cfg e manter /boot ro no namespace principal, raiz ro e segurança. Não mudar fstab, não remount global, não resetar falha, não mascarar, não publicar nova ISO. Ensaio pendente e não equivale a correção do serviço da sessão, nem aprova boot recovery/ocultação automática/menu. Se o superbloco estiver ro ou qualquer pré-condição falhar, interromper sem abrir escrita global.
