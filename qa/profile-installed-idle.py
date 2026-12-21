@@ -113,7 +113,28 @@ def profile():
     capture(["readlink", "-e", "/boot/grub2/grubenv"])
     capture(["stat", "-Lc", "%n %F uid=%u gid=%g mode=%a size=%s", "/boot/grub2/grubenv"])
     capture(["rpm", "-qf", "/usr/sbin/grub2-set-bootflag"])
+    # R4 diagnostic evidence: observe the effective bootloader backend and the
+    # actual critical-path units instead of masking a symptom. Read-only.
+    capture(["bootupctl", "status"])
+    capture(["grub2-editenv", "/boot/grub2/grubenv", "list"])
+    capture(["find", "/boot/grub2", "/boot/efi/EFI", "-maxdepth", "6",
+             "-type", "f", "-name", "*.cfg", "-print"])
+    capture(["find", "/boot/grub2", "/boot/efi/EFI", "-maxdepth", "6",
+             "-type", "f", "-name", "*.cfg", "-exec", "grep", "-IlE",
+             "boot_success|boot_indeterminate|menu_auto_hide|load_env|save_env|source|configfile", "{}", "+"])
     print("QA_SESSION_UNIT_DIAGNOSTICS_END", flush=True)
+    print("QA_R4_CRITICAL_PATH_DIAGNOSTICS_BEGIN", flush=True)
+    for name in ("ldconfig.service", "remote-fs.target", "remote-fs-pre.target", "nfs-client.target"):
+        capture(["systemctl", "cat", name])
+        capture(["systemctl", "show", name, "-p", "ActiveState", "-p", "Result",
+                 "-p", "ConditionResult", "-p", "Conditions", "-p", "Before",
+                 "-p", "After", "-p", "Wants", "-p", "Requires", "-p", "ExecStart"])
+    capture(["systemd-analyze", "critical-chain", "graphical.target", "remote-fs.target"])
+    capture(["journalctl", "-b", "-u", "ldconfig.service", "-u", "remote-fs.target",
+             "-u", "nfs-client.target", "--no-pager", "-n", "80"])
+    capture(["stat", "-c", "%n %y", "/usr", "/etc/.updated", "/var/.updated", "/etc/ld.so.cache"])
+    capture(["findmnt", "-t", "nfs,nfs4,cifs", "-o", "TARGET,FSTYPE,OPTIONS"])
+    print("QA_R4_CRITICAL_PATH_DIAGNOSTICS_END", flush=True)
     import shutil
     qdbus = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or "/usr/lib64/qt6/bin/qdbus"
     capture(env + [qdbus, "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation"])

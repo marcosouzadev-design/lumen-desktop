@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 R3 dual-output and native theme preflight
+name: Lumen Desktop - RC7 R4 first-login, dual-output and theme preflight
 on:
   workflow_dispatch:
   push:
@@ -62,7 +62,7 @@ jobs:
             -v "$PWD/lumen-build/overlay:/candidate:ro" -v "$PWD/qa:/qa:ro" localhost/lumen-fusion2-shell-qa:local -ec '
               set -x
               # Copy only appearance assets into the disposable container.
-              for p in etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode usr/libexec/lumen/ensure-fusion-displays; do
+              for p in etc/skel/.config/lumen-fusion2rc etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/plasmarc etc/xdg/kcm-about-distrorc usr/share/color-schemes/LumenFusion.colors usr/share/color-schemes/LumenFusionDark.colors usr/share/icons/hicolor/scalable/apps/lumen-desktop.svg usr/share/icons/hicolor/scalable/apps/lumen-center.svg usr/share/applications/lumen-center.desktop usr/bin/lumen-fusion-mode usr/libexec/lumen/ensure-fusion-displays; do
                 install -D -m "$(stat -c %a "/candidate/$p")" "/candidate/$p" "/$p"
               done
               for p in usr/share/plasma/look-and-feel/org.lumen.signature.desktop usr/share/plasma/look-and-feel/org.lumen.fusion2.light.desktop usr/share/lumen/branding usr/share/lumen/fusion2 usr/share/wallpapers/LumenAuroraDark usr/share/icons/LumenFusion usr/share/icons/LumenFusionLight usr/share/aurorae/themes/LumenFusion; do
@@ -101,6 +101,8 @@ jobs:
               getent passwd fusionqa
               qa_home=$(getent passwd fusionqa | cut -d: -f6)
               test -d "$qa_home"
+              grep -Fx FirstLoginPending=true "$qa_home/.config/lumen-fusion2rc"
+              echo FUSION2_R4_NEW_ACCOUNT_SKELETON=pass
               echo FUSION2_QA_DBUS_START
               runuser -u fusionqa -- env HOME="$qa_home" USER=fusionqa LOGNAME=fusionqa LC_ALL=C /usr/bin/dbus-run-session -- bash /qa/run-fusion2-virtual-shell.sh
             ' 2>&1 | tee evidence/virtual-shell.txt

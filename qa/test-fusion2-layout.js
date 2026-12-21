@@ -3,6 +3,7 @@ const root=process.argv[2]+"/overlay";
 const layout=fs.readFileSync(root+"/usr/share/lumen/layout.js","utf8");
 const first=fs.readFileSync(root+"/usr/share/plasma/look-and-feel/org.lumen.signature.desktop/contents/layouts/org.kde.plasma.desktop-layout.js","utf8");
 const ensure=fs.readFileSync(root+"/usr/share/lumen/fusion2/ensure-displays.js","utf8");
+const rescue=fs.readFileSync(root+"/usr/share/lumen/fusion2/first-login-repair.js","utf8");
 const want=["panelspacer","kickoff","icontasks","panelspacer","systemtray","digitalclock"];
 function desktop(){
     return {wallpaperPlugin:"org.kde.image",entries:{},currentConfigGroup:[],
@@ -15,9 +16,11 @@ function fixture(screens=1,existing=false,fail=""){
     let error=fail;
     class Panel{
         constructor(){this.widgets=[];ps.push(this);}
+        get widgetIds(){return this.widgets.map((_,i)=>i);}
+        widgetById(id){return this.widgets[id];}
         remove(){ps.splice(ps.indexOf(this),1);}
         addWidget(type){if(type.endsWith("."+error))throw Error("injected");
-            const w={type,writeConfig(k,v){this[k]=v;}};this.widgets.push(w);return w;}
+            const w={type,writeConfig(k,v){this[k]=v;},readConfig(k,def){return Object.hasOwn(this,k)?this[k]:def;}};this.widgets.push(w);return w;}
     }
     if(existing)new Panel();
     const old=ps[0];
@@ -72,3 +75,81 @@ vm.runInNewContext(ensure,f.ctx);assert(f.logs.includes("LUMEN_DISPLAYS=deferred
 f.ds.push(desktop());vm.runInNewContext(ensure,f.ctx);assert.equal(f.ps.length,2);
 console.log("FUSION2_LAYOUT_MOCK=pass (1/2/3 screens, rollback, late output, preservation, opt-out)");
 console.log("FUSION2_SUPER_NATIVE_CONFIG=pass; runtime pending");
+
+// R4: model a newly created installed account following the standard KDE
+// panel fallback (not an actual OOBE session). Test the shipped expanded code.
+const pendingKey="lumen-fusion2rc/General/FirstLoginPending";
+const autoKey="lumen-fusion2rc/General/AutoSecondaryPanels";
+const aurora="file:///usr/share/lumen/branding/aurora-dark.svg";
+const stockImage="file:///usr/share/wallpapers/FedoraDefault/contents/images/1920x1080.png";
+function stockFixture(screens=1,{pending=true,pager=true,ime=false,separator=true}={}){
+    const f=fixture(screens);
+    if(pending)f.cfg[pendingKey]=true;
+    const panel=new f.ctx.Panel();
+    panel.screen=0;panel.location="bottom";panel.height=44;panel.lengthMode="fill";
+    for(const n of ["kickoff",...(pager?["pager"]:[]),"icontasks",...(separator?["marginsseparator"]:[]),
+                  ...(ime?["kimpanel"]:[]),"systemtray","digitalclock","showdesktop"])
+        panel.addWidget("org.kde.plasma."+n);
+    panel.widgets[0].icon="start-here-kde";
+    for(const d of f.ds)d.entries[image]=stockImage;
+    return f;
+}
+for(const screens of [1,2,3]){
+    f=stockFixture(screens);
+    const original=f.ps[0];
+    vm.runInNewContext(rescue,f.ctx);
+    assert.equal(f.ps.length,screens);assert(!f.ps.includes(original));
+    f.ps.forEach(checkPanel);
+    assert(f.ds.every(d=>d.entries[image]===aurora&&d.entries[mark]===true));
+    assert.strictEqual(f.cfg[pendingKey],false);assert.strictEqual(f.cfg[autoKey],true);
+    assert(f.logs.includes("LUMEN_FIRST_LOGIN=recovered"));
+    const before=f.ps.slice();
+    vm.runInNewContext(rescue,f.ctx);
+    assert.deepEqual(f.ps,before);
+    f.ps[0].remove();vm.runInNewContext(ensure,f.ctx);
+    assert.equal(f.ps.length,screens-1);
+}
+for(const opts of [{pager:false},{separator:false},{ime:true}]){
+    f=stockFixture(1,opts);vm.runInNewContext(rescue,f.ctx);checkPanel(f.ps[0],0);
+}
+f=stockFixture(1,{pending:false});
+const original=f.ps[0];vm.runInNewContext(rescue,f.ctx);
+assert.strictEqual(f.ps[0],original);assert.equal(f.ds[0].entries[image],stockImage);
+assert(!Object.hasOwn(f.cfg,autoKey));
+for(const customize of [
+  f=>{f.ps[0].addWidget("org.kde.plasma.notes");},
+  f=>{f.ps[0].location="top";},
+  f=>{f.ps[0].widgets[0].icon="my-custom-logo";},
+  f=>{f.ds[0].entries[image]="file:///home/user/custom.png";},
+  f=>{f.ds[0].wallpaperPlugin="org.kde.slideshow";},
+  f=>{f.cfg["kdeglobals/KDE/LookAndFeelPackage"]="org.kde.breeze.desktop";},
+  f=>{f.cfg[autoKey]=false;},
+  f=>{f.ds[0].entries[mark]=true;},
+  f=>{new f.ctx.Panel();}
+]){
+    f=stockFixture();customize(f);
+    const before=f.ps.slice(),desks=f.ds.map(d=>({...d.entries}));
+    vm.runInNewContext(rescue,f.ctx);
+    assert.deepEqual(f.ps,before);assert.deepEqual(f.ds.map(d=>d.entries),desks);
+    assert.strictEqual(f.cfg[pendingKey],false);
+    assert(f.logs.includes("LUMEN_FIRST_LOGIN=preserved"));
+}
+f=stockFixture(2);f.failWith("digitalclock");const before=f.ps[0];
+vm.runInNewContext(rescue,f.ctx);
+assert.deepEqual(f.ps,[before]);assert.strictEqual(f.cfg[pendingKey],true);
+assert(f.ds.every(d=>d.entries[image]===stockImage));
+f.failWith("");vm.runInNewContext(rescue,f.ctx);assert.equal(f.ps.length,2);
+assert.strictEqual(f.cfg[pendingKey],false);
+f=stockFixture(1);f.ctx.screenCount=2;vm.runInNewContext(rescue,f.ctx);
+assert.strictEqual(f.cfg[pendingKey],true);assert.equal(f.ps.length,1);
+f.ds.push(desktop());vm.runInNewContext(rescue,f.ctx);assert.equal(f.ps.length,2);
+f=fixture(2);f.cfg[pendingKey]=true;vm.runInNewContext(first,f.ctx);
+const native=f.ps.slice();vm.runInNewContext(rescue,f.ctx);
+assert.deepEqual(f.ps,native);assert.strictEqual(f.cfg[pendingKey],false);
+assert(f.logs.includes("LUMEN_FIRST_LOGIN=native-ready"));
+f=fixture(1);f.cfg[pendingKey]=true;vm.runInNewContext(rescue,f.ctx);
+checkPanel(f.ps[0],0);assert.equal(f.ds[0].entries[image],aurora);
+f=stockFixture();f.cfg["kdeglobals/KDE/LookAndFeelPackage"]="org.lumen.fusion2.light.desktop";
+vm.runInNewContext(rescue,f.ctx);checkPanel(f.ps[0],0);
+assert.strictEqual(f.cfg[pendingKey],false);
+console.log("FUSION2_R4_FIRST_LOGIN_MOCK=pass (fresh stock, native, preservation, failure/retry, multiscreen, light)");

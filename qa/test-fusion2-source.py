@@ -33,6 +33,13 @@ wall=o/"usr/share/wallpapers/LumenAuroraDark"
 assert json.loads((wall/"metadata.json").read_text())["KPlugin"]["Id"]==wall.name
 assert (wall/"contents/images/1920x1080.svg").read_bytes()==(o/"usr/share/lumen/branding/aurora-dark.svg").read_bytes()
 assert (o/"usr/share/lumen/fusion2/ensure-displays.js").is_file()
+assert (o/"usr/share/lumen/fusion2/first-login-repair.js").is_file()
+assert cfg("etc/skel/.config/lumen-fusion2rc")["General"]["FirstLoginPending"]=="true"
+assert not (o/"etc/xdg/lumen-fusion2rc").exists(), "Never opt in existing accounts globally"
+helper=(o/"usr/libexec/lumen/ensure-fusion-displays").read_text()
+assert "FirstLoginPending" in helper and "rd.live.image /proc/cmdline" in helper
+assert "first-login-backup." in helper
+print("FUSION2_R4_FIRST_LOGIN_SOURCE=pass; actual installed session still required")
 units=o/"usr/lib/systemd/user"
 for ext in ("path","timer"):
     link=units/"graphical-session.target.wants"/("lumen-fusion-displays."+ext)

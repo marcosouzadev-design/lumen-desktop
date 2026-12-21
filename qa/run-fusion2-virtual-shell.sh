@@ -127,6 +127,10 @@ stage=event_reconciliation
 test "$(panel_ids)" = "$before"
 python3 /qa/test-fusion2-shell.py
 echo FUSION2_NATIVE_DISPLAY_RECONCILIATION=pass
+if [[ -f /usr/share/lumen/fusion2/first-login-repair.js ]]; then
+    test "$(kreadconfig6 --file lumen-fusion2rc --group General --key FirstLoginPending)" = false
+    echo FUSION2_R4_NATIVE_MARKER_CONSUMED=pass
+fi
 stage=light_switch
 /usr/bin/lumen-fusion-mode light
 test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = LumenFusion
@@ -135,4 +139,40 @@ stage=dark_switch
 test "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" = LumenFusionDark
 stage=layout_preservation
 python3 /qa/test-fusion2-shell.py
+# Native fallback regression: QA-only, in the disposable fusionqa session.
+# Simulate a stock fallback with the exact packaged template, not a mock panel.
+if [[ -f /usr/share/lumen/fusion2/first-login-repair.js ]]; then
+    stage=stock_fallback
+    fixture=$(cat <<'JS'
+(function(){
+    for(const p of panels().slice())p.remove();
+    loadTemplate("org.kde.plasma.desktop.defaultPanel");
+    const ps=panels();
+    if(ps.length!==1)throw Error("Expected one stock panel");
+    ps[0].location="bottom";ps[0].screen=0;
+    for(let i=0;i<screenCount;i++){
+        const d=desktopForScreen(i);
+        if(!d)throw Error("Missing desktop");
+        d.wallpaperPlugin="org.kde.image";
+        d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
+        d.writeConfig("Image","");
+        d.currentConfigGroup=["LumenFusion2"];
+        d.writeConfig("PanelProvisioned",false);
+    }
+    ConfigFile("lumen-fusion2rc","General").writeEntry("FirstLoginPending",true);
+    print("QA_R4_STOCK_FALLBACK_FIXTURE=pass");
+})();
+JS
+)
+    test "$("$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$fixture")" = QA_R4_STOCK_FALLBACK_FIXTURE=pass
+    test "$(kreadconfig6 --file lumen-fusion2rc --group General --key FirstLoginPending)" = true
+    /usr/libexec/lumen/ensure-fusion-displays
+    test "$(kreadconfig6 --file lumen-fusion2rc --group General --key FirstLoginPending)" = false
+    python3 /qa/test-fusion2-shell.py
+    repaired=$(panel_ids)
+    /usr/libexec/lumen/ensure-fusion-displays
+    test "$(panel_ids)" = "$repaired"
+    python3 /qa/test-fusion2-shell.py
+    echo FUSION2_R4_STOCK_FALLBACK_VIRTUAL=pass
+fi
 echo FUSION2_VIRTUAL_SHELL=pass

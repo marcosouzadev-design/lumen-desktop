@@ -177,3 +177,49 @@ if pathlib.Path("/usr/share/icons/LumenFusionLight/index.theme").is_file():
 time.sleep(2)
 layout()
 print("FUSION2_INSTALLED_THEME_SWITCH=pass",flush=True)
+
+# R4 only: test the newly shipped recovery against the real native default
+# panel template in the disposable installed account. This is not an OOBE
+# interaction test: the actual account creation wizard still needs its own run.
+if pathlib.Path("/usr/share/lumen/fusion2/first-login-repair.js").is_file():
+    assert pathlib.Path("/etc/skel/.config/lumen-fusion2rc").is_file()
+    assert cfg("lumen-fusion2rc","General","FirstLoginPending")=="false", (
+        "New account skeleton was not consumed by installed session service")
+    print("FUSION2_R4_AUTOMATIC_FIRST_LOGIN=pass",flush=True)
+    def evaluate_script(script):
+        return run(qdbus,"org.kde.plasmashell","/PlasmaShell",
+                   "org.kde.PlasmaShell.evaluateScript",script)
+    fixture=r"""
+(function(){
+    for(const p of panels().slice())p.remove();
+    loadTemplate("org.kde.plasma.desktop.defaultPanel");
+    const ps=panels();
+    if(ps.length!==1)throw Error("Expected one stock panel");
+    ps[0].location="bottom";ps[0].screen=0;
+    for(let i=0;i<screenCount;i++){
+        const d=desktopForScreen(i);
+        if(!d)throw Error("Missing desktop");
+        d.wallpaperPlugin="org.kde.image";
+        d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
+        d.writeConfig("Image","");
+        d.currentConfigGroup=["LumenFusion2"];
+        d.writeConfig("PanelProvisioned",false);
+    }
+    ConfigFile("lumen-fusion2rc","General").writeEntry("FirstLoginPending",true);
+    print("QA_R4_STOCK_FALLBACK_FIXTURE=pass");
+})();
+"""
+    assert evaluate_script(fixture)=="QA_R4_STOCK_FALLBACK_FIXTURE=pass"
+    assert cfg("lumen-fusion2rc","General","FirstLoginPending")=="true"
+    # Run the product service via the active user manager, not a fake script.
+    subprocess.run(["systemctl","--user","start","lumen-fusion-displays.service"],
+                   check=True,timeout=60)
+    assert cfg("lumen-fusion2rc","General","FirstLoginPending")=="false"
+    layout()
+    repaired=panel_ids()
+    assert repaired
+    subprocess.run(["systemctl","--user","start","lumen-fusion-displays.service"],
+                   check=True,timeout=60)
+    assert repaired==panel_ids()
+    layout()
+    print("FUSION2_R4_STOCK_FALLBACK_RUNTIME=pass; synthetic stock fixture, not OOBE",flush=True)

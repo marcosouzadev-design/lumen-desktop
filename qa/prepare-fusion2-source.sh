@@ -28,6 +28,10 @@ install -D -m 0644 "$here/kicker-extra-favoritesrc" "$overlay/etc/xdg/kicker-ext
 # A user-session path and single-shot timer use systemd's existing event loop.
 # The helper is opt-in only for accounts initialized by Fusion 2.
 install -D -m 0755 "$here/ensure-displays.sh" "$overlay/usr/libexec/lumen/ensure-fusion-displays"
+# New installed users receive a one-shot marker via the standard skeleton.
+# Existing home directories are never changed by image installation/update.
+test ! -e "$overlay/etc/skel/.config/lumen-fusion2rc"
+install -D -m 0644 "$here/first-login-defaults" "$overlay/etc/skel/.config/lumen-fusion2rc"
 for ext in service path timer; do
     install -D -m 0644 "$here/lumen-fusion-displays.$ext" "$overlay/usr/lib/systemd/user/lumen-fusion-displays.$ext"
 done
@@ -118,6 +122,7 @@ def expand(name):
 layout=expand("layout.js")
 (o/"usr/share/lumen/layout.js").write_text(layout)
 (o/"usr/share/lumen/fusion2/ensure-displays.js").write_text(expand("ensure-displays.js"))
+(o/"usr/share/lumen/fusion2/first-login-repair.js").write_text(expand("first-login-repair.js"))
 wrapper=(h/"first-layout.js").read_text()
 assert wrapper.count("/* LUMEN_FUSION2_LAYOUT_BODY */")==1
 first=wrapper.replace("/* LUMEN_FUSION2_LAYOUT_BODY */",layout)
@@ -140,5 +145,6 @@ PY
 python3 "$(dirname "$(realpath "$0")")/prepare-fusion2-decoration.py" "$root"
 node --check "$overlay/usr/share/lumen/layout.js"
 node --check "$overlay/usr/share/lumen/fusion2/ensure-displays.js"
+node --check "$overlay/usr/share/lumen/fusion2/first-login-repair.js"
 node --check "$dest/contents/layouts/org.kde.plasma.desktop-layout.js"
 echo FUSION2_SOURCE_STAGED=pass

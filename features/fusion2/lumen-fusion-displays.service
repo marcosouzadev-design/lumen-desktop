@@ -1,5 +1,5 @@
 [Unit]
-Description=Lumen Fusion 2 supplementary panels for new logical screens
+Description=Lumen Fusion 2 first login and supplementary panels for new logical screens
 PartOf=graphical-session.target
 After=plasma-plasmashell.service
 
