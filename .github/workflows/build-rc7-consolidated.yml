@@ -1,4 +1,4 @@
-name: Lumen Desktop - RC7 R3 consolidated ISO and parallel qualification
+name: Lumen Desktop - RC7 R4 consolidated ISO and parallel qualification
 
 on:
   workflow_dispatch:
@@ -106,8 +106,8 @@ jobs:
           sudo podman run --rm --entrypoint rpm localhost/lumen-desktop:0.1 -qa | sort > ../reports/rpm-manifest.txt
           sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-backup; test -s /usr/libexec/lumen/lumen-backup.py; python3 -c "compile(open(\"/usr/libexec/lumen/lumen-backup.py\").read(), \"lumen-backup.py\", \"exec\")"; restic version; grep -Fx "    backup) launch lumen-backup;;" /usr/bin/lumen-center; grep -F "launch virt-manager --connect qemu:///session" /usr/bin/lumen-center; echo LUMEN_BACKUP_PAYLOAD=pass' | tee ../reports/backup-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'p=/usr/share/plasma/look-and-feel/org.lumen.signature.desktop; test -s "$p/metadata.json"; test -s "$p/contents/defaults"; test -s "$p/contents/layouts/org.kde.plasma.desktop-layout.js"; grep -Fx "LookAndFeelPackage=org.lumen.signature.desktop" /etc/xdg/kdeglobals; command -v kpackagetool6; kpackagetool6 --global --type Plasma/LookAndFeel --list | tee /tmp/lumen-packages.txt; grep -F org.lumen.signature.desktop /tmp/lumen-packages.txt; echo LUMEN_NATIVE_DEFAULT_PAYLOAD=pass' | tee ../reports/signature-default-payload.txt
-          # Verify the exact R3 assets inside the built installed payload before composing the ISO.
-          sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'set -o pipefail; light=/usr/share/plasma/look-and-feel/org.lumen.fusion2.light.desktop; test -s "$light/metadata.json"; test -s "$light/contents/defaults"; test -s "$light/contents/layouts/org.kde.plasma.desktop-layout.js"; kpackagetool6 --global --type Plasma/LookAndFeel --list | grep -F org.lumen.fusion2.light.desktop; grep -Fx "DefaultLightLookAndFeel=org.lumen.fusion2.light.desktop" /etc/xdg/kdeglobals; grep -Fx "DefaultDarkLookAndFeel=org.lumen.signature.desktop" /etc/xdg/kdeglobals; test -s /usr/share/wallpapers/LumenAuroraDark/contents/images/1920x1080.svg; test -s /usr/share/lumen/fusion2/ensure-displays.js; test -x /usr/libexec/lumen/ensure-fusion-displays; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.path; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.timer; grep -Fx "pref(\"browser.tabs.inTitlebar\", 0);" /usr/lib64/firefox/browser/defaults/preferences/zz-lumen-fusion.js; echo FUSION2_R3_PAYLOAD_ASSETS=pass' | tee ../reports/fusion2-r3-payload-assets.txt
+          # Verify the exact R4 assets inside the built installed payload before composing the ISO.
+          sudo podman run --rm --network=none --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'set -o pipefail; light=/usr/share/plasma/look-and-feel/org.lumen.fusion2.light.desktop; test -s "$light/metadata.json"; test -s "$light/contents/defaults"; test -s "$light/contents/layouts/org.kde.plasma.desktop-layout.js"; kpackagetool6 --global --type Plasma/LookAndFeel --list | grep -F org.lumen.fusion2.light.desktop; grep -Fx "DefaultLightLookAndFeel=org.lumen.fusion2.light.desktop" /etc/xdg/kdeglobals; grep -Fx "DefaultDarkLookAndFeel=org.lumen.signature.desktop" /etc/xdg/kdeglobals; test -s /usr/share/wallpapers/LumenAuroraDark/contents/images/1920x1080.svg; test -s /usr/share/lumen/fusion2/ensure-displays.js; test -x /usr/libexec/lumen/ensure-fusion-displays; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.path; test -L /usr/lib/systemd/user/graphical-session.target.wants/lumen-fusion-displays.timer; grep -Fx "pref(\"browser.tabs.inTitlebar\", 0);" /usr/lib64/firefox/browser/defaults/preferences/zz-lumen-fusion.js; echo FUSION2_R3_PAYLOAD_ASSETS=pass; test -s /usr/share/lumen/fusion2/first-login-repair.js; grep -Fx FirstLoginPending=true /etc/skel/.config/lumen-fusion2rc; test ! -e /etc/xdg/lumen-fusion2rc; test -s /usr/lib/systemd/user/lumen-fusion-displays.service; echo FUSION2_R4_PAYLOAD_ASSETS=pass' | tee ../reports/fusion2-r4-payload-assets.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -x /usr/bin/lumen-center-ui; grep -Fx "Exec=/usr/bin/lumen-center-ui" /usr/share/applications/lumen-center.desktop; ldd /usr/bin/lumen-center-ui; QT_QPA_PLATFORM=offscreen /usr/bin/lumen-center-ui --self-test; echo LUMEN_CENTER_PAYLOAD=pass' 2>&1 | tee ../reports/center-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'if command -v clamscan || command -v freshclam; then exit 1; fi; test ! -e /usr/lib/systemd/system/lumen-av-update.service; test ! -e /usr/lib/systemd/system/lumen-av-update.timer; test ! -e /usr/lib/tmpfiles.d/lumen-clamav.conf; echo LUMEN_OPTIONAL_AV_PAYLOAD=pass' | tee ../reports/optional-av-payload.txt
           sudo podman run --rm --entrypoint /bin/bash localhost/lumen-desktop:0.1 -ec 'test -s /usr/share/plasma/plasma-welcome/intro-customization.desktop; test -s /usr/share/lumen/branding/lumen-mark.svg; grep -F "Lumen Desktop" /usr/share/plasma/plasma-welcome/intro-customization.desktop' | tee ../reports/onboarding-payload.txt
@@ -344,6 +344,8 @@ jobs:
           grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_DARK_DEFAULT=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_AUTOMATIC_FIRST_LOGIN=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_STOCK_FALLBACK_RUNTIME=pass; synthetic stock fixture, not OOBE' evidence/*-report.txt
           grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLER_TIMEZONE_CHOICE=pass' evidence/*-report.txt
           grep -E '^QA_IDLE_MEDIAN_KIB=[0-9]+$' evidence/*-report.txt
@@ -576,6 +578,8 @@ jobs:
           grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_AUTOMATIC_FIRST_LOGIN=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_STOCK_FALLBACK_RUNTIME=pass; synthetic stock fixture, not OOBE' evidence/*-report.txt
           grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'QA_CENTER_SESSION_ENV=pass' evidence/*-report.txt
           grep -Fx 'QA_CENTER_SESSION_THEME=pass' evidence/*-report.txt
@@ -595,7 +599,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC7-R3-wine-sandbox-evidence
+          name: Lumen-RC7-R4-wine-sandbox-evidence
           path: |
             artifact-origin-iso.json
             iso/SHA256SUMS
@@ -674,6 +678,8 @@ jobs:
           grep -Fx 'QA_SIGNATURE_FIRST_LOGIN=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_PHYSICAL_FIX_DEFAULTS=pass' evidence/*-report.txt
           grep -Fx 'FUSION2_INSTALLED_THEME_SWITCH=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_AUTOMATIC_FIRST_LOGIN=pass' evidence/*-report.txt
+          grep -Fx 'FUSION2_R4_STOCK_FALLBACK_RUNTIME=pass; synthetic stock fixture, not OOBE' evidence/*-report.txt
           grep -Fx 'FUSION2_NATIVE_THEME_PAIR_RUNTIME=pass' evidence/*-report.txt
           grep -Fx 'QA_CENTER_SESSION_ENV=pass' evidence/*-report.txt
           grep -Fx 'QA_CENTER_SESSION_THEME=pass' evidence/*-report.txt
@@ -692,7 +698,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC7-R3-vm-guest-evidence
+          name: Lumen-RC7-R4-vm-guest-evidence
           path: |
             artifact-origin-iso.json
             iso/SHA256SUMS
@@ -713,6 +719,14 @@ jobs:
     needs: finalize
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: signed
+            luks2: '0'
+          - profile: combined-luks2-signed
+            luks2: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -720,8 +734,9 @@ jobs:
       - name: Gate installer script before downloading ISO
         run: |
           set -euo pipefail
-          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py qa/verify-signed-bootc.py qa/signed-bootc-registry.py qa/test-signed-bootc-publisher.py
+          python3 -m py_compile qa/install-018a.py qa/apply-anaconda-upstream-qa.py qa/verify-signed-bootc.py qa/verify-luks2-root.py qa/verify-encrypted-persistence.py qa/signed-bootc-registry.py qa/test-signed-bootc-publisher.py
           python3 qa/test-anaconda-upstream-qa.py
+          python3 qa/test-signed-encrypted-source.py
           python3 - <<'PY'
           import ast, pathlib, subprocess
           tree = ast.parse(pathlib.Path("qa/install-018a.py").read_text())
@@ -783,6 +798,7 @@ jobs:
           LUMEN_QA_BAKED_INSTALLER: '1'
           LUMEN_QA_OPTIONAL_AV: '1'
           LUMEN_QA_SIGNED_BOOTC: '1'
+          LUMEN_QA_LUKS2: '${{ matrix.luks2 }}'
           LUMEN_QA_FUSION2: '1'
         run: |
           set -euo pipefail
@@ -802,13 +818,16 @@ jobs:
           test -f "$LUMEN_QA_SIGNED_FIXTURE/ready"
           python3 qa/install-018a.py iso/Lumen-RC7-CONSOLIDATED-ENGINEERING-x86_64.iso evidence
           test -f "$LUMEN_QA_SIGNED_FIXTURE/published-b"
+          if [[ "$LUMEN_QA_LUKS2" == 1 ]]; then
+            grep -Fx 'PASS: LUKS2 root and encrypted persistence across signed bootc switch, unsigned rejection, signed upgrade and rollback; four cold boots; QA registry only' evidence/status.txt
+          fi
       - name: Verify original ISO remained unchanged
         if: always() && hashFiles('iso/SHA256SUMS') != ''
         run: cd iso && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lumen-RC7-R3-integrated-signed-bootc-evidence
+          name: Lumen-RC7-R4-${{ matrix.profile }}-bootc-evidence
           path: |
             artifact-origin-iso.json
             iso/SHA256SUMS
