@@ -1,6 +1,6 @@
 # Production update channel — release gate
 
-Status: private QA approved on frozen RC7 R3 (50288415508, job 155165937584), including combined encrypted regression (50382159669, job 155437591194); production publication NOT authorized or configured.
+Status: private QA approved on frozen RC7 R4 (50910654027), including combined LUKS2 and signed bootc; production publication NOT authorized or configured.
 
 ## Required before activation
 
@@ -25,3 +25,6 @@ RC7 R3 private fixture evidence: [50288415508 / signed-bootc-secure](https://git
 
 
 RC7 R3 combined private fixture evidence (reviewed 2026-12-19): [50382159669 / signed-encrypted-secure](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/job/155437591194), [artifact 17268230602](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50382159669/artifacts/17268230602). Exact R3 ISO hash as above; four distinct installed cold boots on the same LUKS2 container, data canary persisted; two actual unsigned rejections, signed switch A, signed upgrade B and rollback returned exact A digest. Supersedes earlier private combined-test pending status, not the production gates: permanent registry, custody/rotation/revocation, wrong-key/wrong-repository, interruption/recovery and independent production verification remain open. No production changes or publication.
+
+
+RC7 R4 private fixture evidence (reviewed 2026-12-23): [signed run](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50910654027/job/157183475748), [combined LUKS2 + signed run](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50910654027/job/157183475790), [combined evidence](https://github.com/marcosouzadev-design/lumen-desktop/actions/runs/50910654027/artifacts/17491392371). Exact R4 ISO SHA256 `fc00635c1c21b123da905de3d888eebadf69d77d691f31879426bc3743a8a122`. Four cold boots with LUKS2 verified, encrypted data persisted, actual unsigned switch and upgrade rejected, signed switch/upgrade and exact digest rollback verified. Permanent channel, custody, wrong-key/repository rejection, rotation/revocation and interrupted recovery in production remain open; no production publication or credential changes. See [R4 QA](RC7-R4-FINAL-QA-PTBR.md).
